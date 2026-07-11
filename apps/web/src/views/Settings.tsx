@@ -1,6 +1,6 @@
 import * as React from "react";
-import { ArrowLeft, BookOpen, Folder, RefreshCcw, RotateCcw } from "lucide-react";
-import type { RuntimeSettingsRecord } from "@agent-dock/shared";
+import { ArrowLeft, Folder, RefreshCcw, RotateCcw } from "lucide-react";
+import type { PublicRuntimeSettings } from "@agent-dock/shared";
 import { AtlassianCredsForm } from "@/components/AtlassianCredsForm";
 import { TopBar } from "@/components/TopBar";
 import { Button } from "@/components/ui/button";
@@ -17,10 +17,9 @@ import {
 
 interface SettingsProps {
   onBack: () => void;
-  onShowWelcome?: () => void;
 }
 
-export function Settings({ onBack, onShowWelcome }: SettingsProps) {
+export function Settings({ onBack }: SettingsProps) {
   return (
     <>
       <TopBar
@@ -44,56 +43,10 @@ export function Settings({ onBack, onShowWelcome }: SettingsProps) {
               <AtlassianCredsForm />
             </CardContent>
           </Card>
-          <ConcurrencySection />
-          {onShowWelcome && <WelcomeGuideSection onShowWelcome={onShowWelcome} />}
+          <TerminalSection />
         </main>
       </div>
     </>
-  );
-}
-
-function WelcomeGuideSection({ onShowWelcome }: { onShowWelcome: () => void }) {
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-
-  async function resetDismissal() {
-    setBusy(true);
-    setError(null);
-    try {
-      const cur = await getRuntimeSettings();
-      await updateRuntimeSettings({ ...cur, welcomeDismissed: false });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Card>
-      <CardHeader>
-        <h2 className="text-sm font-semibold">Welcome guide</h2>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="text-xs text-muted-foreground">
-          Re-open the first-run tour, or reset it so it auto-shows on next launch.
-        </p>
-        {error && (
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
-          </div>
-        )}
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onShowWelcome}>
-            <BookOpen className="h-4 w-4" />
-            Show welcome guide
-          </Button>
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void resetDismissal()}>
-            Reset dismissal
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
   );
 }
 
@@ -151,8 +104,8 @@ function WorkspaceSection() {
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-xs text-muted-foreground">
-          Parent directory containing your git repos. Agent*Dock auto-discovers first-level
-          repositories. Worktrees live at <code>&lt;workspace&gt;/worktrees/</code>.
+          Parent directory containing your git repos. AgentDock auto-discovers first-level
+          repositories and opens Claude Code terminals directly in those projects.
         </p>
         <div className="flex items-center gap-2">
           <Input
@@ -186,9 +139,13 @@ function WorkspaceSection() {
   );
 }
 
-function ConcurrencySection() {
-  const [settings, setSettings] = React.useState<RuntimeSettingsRecord | null>(null);
-  const [draft, setDraft] = React.useState<number>(3);
+function TerminalSection() {
+  const [settings, setSettings] = React.useState<PublicRuntimeSettings | null>(null);
+  const [claudeExecutable, setClaudeExecutable] = React.useState("claude");
+  const [claudeArgs, setClaudeArgs] = React.useState("");
+  const [defaultShell, setDefaultShell] = React.useState("");
+  const [fontSize, setFontSize] = React.useState(14);
+  const [artifactsEnabled, setArtifactsEnabled] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -197,7 +154,11 @@ function ConcurrencySection() {
     try {
       const s = await getRuntimeSettings();
       setSettings(s);
-      setDraft(s.maxConcurrentSessions);
+      setClaudeExecutable(s.claudeExecutable);
+      setClaudeArgs(s.claudeArgs.join("\n"));
+      setDefaultShell(s.defaultShell ?? "");
+      setFontSize(s.terminalFontSize);
+      setArtifactsEnabled(s.contextArtifactsEnabled);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -214,10 +175,18 @@ function ConcurrencySection() {
     try {
       const next = await updateRuntimeSettings({
         ...settings,
-        maxConcurrentSessions: draft,
+        claudeExecutable: claudeExecutable.trim() || "claude",
+        claudeArgs: claudeArgs.split(/\r?\n/).map((arg) => arg.trim()).filter(Boolean),
+        defaultShell: defaultShell.trim() || null,
+        terminalFontSize: fontSize,
+        contextArtifactsEnabled: artifactsEnabled,
       });
       setSettings(next);
-      setDraft(next.maxConcurrentSessions);
+      setClaudeExecutable(next.claudeExecutable);
+      setClaudeArgs(next.claudeArgs.join("\n"));
+      setDefaultShell(next.defaultShell ?? "");
+      setFontSize(next.terminalFontSize);
+      setArtifactsEnabled(next.contextArtifactsEnabled);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -228,24 +197,48 @@ function ConcurrencySection() {
   return (
     <Card>
       <CardHeader>
-        <h2 className="text-sm font-semibold">Concurrency</h2>
+        <h2 className="text-sm font-semibold">Claude Code terminal</h2>
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-xs text-muted-foreground">
-          Maximum number of agent sessions allowed to run at once. Hard ceiling: 6.
+          Configure how AgentDock opens terminals and prepares local context for Claude Code.
         </p>
-        <div className="flex items-center gap-3">
-          <Input
-            type="number"
-            min={1}
-            max={6}
-            value={draft}
-            onChange={(e) => setDraft(Math.max(1, Math.min(6, Number(e.target.value) || 1)))}
-            className="w-24"
-          />
-          <span className="text-xs text-muted-foreground">
-            (current: {settings?.maxConcurrentSessions ?? "…"})
-          </span>
+        <div className="grid gap-3 md:grid-cols-2">
+          <label className="grid gap-1 text-xs font-medium uppercase text-muted-foreground">
+            Claude executable
+            <Input value={claudeExecutable} onChange={(e) => setClaudeExecutable(e.target.value)} placeholder="claude" />
+          </label>
+          <label className="grid gap-1 text-xs font-medium uppercase text-muted-foreground">
+            Default arguments (one per line)
+            <textarea
+              className="min-h-20 rounded-md border border-input bg-background px-3 py-2 font-mono text-sm"
+              value={claudeArgs}
+              onChange={(e) => setClaudeArgs(e.target.value)}
+              placeholder="--model\nsonnet"
+            />
+          </label>
+          <label className="grid gap-1 text-xs font-medium uppercase text-muted-foreground">
+            Default shell
+            <Input value={defaultShell} onChange={(e) => setDefaultShell(e.target.value)} placeholder="system default" />
+          </label>
+          <label className="grid gap-1 text-xs font-medium uppercase text-muted-foreground">
+            Terminal font size
+            <Input
+              type="number"
+              min={10}
+              max={24}
+              value={fontSize}
+              onChange={(e) => setFontSize(Math.max(10, Math.min(24, Number(e.target.value) || 14)))}
+            />
+          </label>
+          <label className="flex items-center gap-2 self-end text-sm">
+            <input
+              type="checkbox"
+              checked={artifactsEnabled}
+              onChange={(e) => setArtifactsEnabled(e.target.checked)}
+            />
+            Write .agent-dock/context artifacts before Claude starts
+          </label>
         </div>
         {error && (
           <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -254,7 +247,15 @@ function ConcurrencySection() {
         )}
         <SectionFooter onReset={reset} disabled={busy}>
           <Button
-            disabled={busy || !settings || draft === settings.maxConcurrentSessions}
+            disabled={
+              busy ||
+              !settings ||
+              (claudeExecutable === settings.claudeExecutable &&
+                claudeArgs === settings.claudeArgs.join("\n") &&
+                defaultShell === (settings.defaultShell ?? "") &&
+                fontSize === settings.terminalFontSize &&
+                artifactsEnabled === settings.contextArtifactsEnabled)
+            }
             onClick={save}
           >
             Save

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ArrowLeft, Pencil, Save, Trash2, X } from "lucide-react";
+import { ArrowLeft, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { TopBar } from "@/components/TopBar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,24 +9,24 @@ import { NoteSourceBadge } from "@/components/notes/NoteSourceBadge";
 import {
   addNoteJiraLink,
   addNoteTag,
-  addNoteTaskLink,
   deleteNote,
   getNote,
   removeNoteJiraLink,
   removeNoteTag,
-  removeNoteTaskLink,
   updateNote,
   type NoteWithRelations,
 } from "@/lib/api";
 import type { Navigate, Route } from "@/lib/router";
+import { addWorkTaskNote, createWorkTask, listWorkTasks, type WorkTaskSummary } from "@/lib/workTasksApi";
 
 interface NoteDetailProps {
   noteId: string;
   navigate: Navigate;
   onBack?: (fallback: Route) => void;
+  activeProjectId?: string | null;
 }
 
-export function NoteDetail({ noteId, navigate, onBack }: NoteDetailProps) {
+export function NoteDetail({ noteId, navigate, onBack, activeProjectId = null }: NoteDetailProps) {
   const [note, setNote] = React.useState<NoteWithRelations | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -197,7 +197,7 @@ export function NoteDetail({ noteId, navigate, onBack }: NoteDetailProps) {
 
           <aside className="space-y-3">
             <SidebarCard title="Source">
-              <div className="text-sm">{note.source === "chat_response" ? "Saved from chat" : "Manual"}</div>
+              <div className="text-sm">{note.source === "chat_response" ? "Imported" : "Manual"}</div>
               {note.chatMessageId && (
                 <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
                   msg: {note.chatMessageId}
@@ -212,6 +212,8 @@ export function NoteDetail({ noteId, navigate, onBack }: NoteDetailProps) {
 
             <TagsCard note={note} onChange={(next) => setNote(next)} />
 
+            <WorkTasksCard note={note} activeProjectId={note.projectId ?? activeProjectId} navigate={navigate} />
+
             <SidebarCard title="Activity">
               <div className="space-y-1 text-xs text-muted-foreground">
                 <div>updated {formatDate(note.updatedAt)}</div>
@@ -222,6 +224,43 @@ export function NoteDetail({ noteId, navigate, onBack }: NoteDetailProps) {
         </div>
       </div>
     </>
+  );
+}
+
+function WorkTasksCard({ note, activeProjectId, navigate }: { note: NoteWithRelations; activeProjectId: string | null; navigate: Navigate }) {
+  const [tasks, setTasks] = React.useState<WorkTaskSummary[]>([]);
+  const [taskId, setTaskId] = React.useState("");
+  const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    void listWorkTasks({ limit: 200 }).then((result) => {
+      const active = result.tasks.filter((task) => task.status !== "archived");
+      setTasks(active);
+      setTaskId(active[0]?.id ?? "");
+    }).catch((err) => setError(err instanceof Error ? err.message : String(err)));
+  }, []);
+
+  return (
+    <SidebarCard title="Work task">
+      <div className="space-y-2">
+        <select className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs" value={taskId} onChange={(event) => setTaskId(event.target.value)}>
+          <option value="">Choose task…</option>
+          {tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+        </select>
+        <Button className="w-full" size="sm" variant="outline" disabled={!taskId} onClick={() => void addWorkTaskNote(taskId, note.id).then(() => navigate({ view: "work-task-detail", workTaskId: taskId })).catch((err) => setError(err instanceof Error ? err.message : String(err)))}>
+          Link note
+        </Button>
+        <Button className="w-full" size="sm" disabled={!activeProjectId} onClick={() => void (async () => {
+          if (!activeProjectId) return;
+          try {
+            const task = await createWorkTask({ title: note.title, descriptionMd: note.body, primaryProjectId: activeProjectId });
+            await addWorkTaskNote(task.id, note.id);
+            navigate({ view: "work-task-detail", workTaskId: task.id });
+          } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+        })()}><Plus className="h-4 w-4" /> Create task</Button>
+        {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      </div>
+    </SidebarCard>
   );
 }
 
@@ -242,7 +281,6 @@ function LinksCard({
   onChange: (next: NoteWithRelations) => void;
 }) {
   const [jiraDraft, setJiraDraft] = React.useState("");
-  const [taskDraft, setTaskDraft] = React.useState("");
 
   return (
     <SidebarCard title="Links">
@@ -289,58 +327,6 @@ function LinksCard({
           </div>
         </div>
 
-        <div>
-          <div className="mb-1 font-medium">Task</div>
-          {note.taskIds.length === 0 ? (
-            <div className="text-muted-foreground">none</div>
-          ) : (
-            <ul className="space-y-1">
-              {note.taskIds.map((t) => (
-                <li key={t} className="flex items-center justify-between gap-2">
-                  <span className="font-mono">{t.slice(0, 8)}…</span>
-                  <button
-                    type="button"
-                    onClick={async () => onChange(await removeNoteTaskLink(note.id, t))}
-                    className="text-muted-foreground hover:text-destructive"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="mt-1 flex gap-1">
-            <Input
-              value={taskDraft}
-              onChange={(e) => setTaskDraft(e.target.value)}
-              placeholder="task-id"
-              className="h-7 text-xs"
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!taskDraft.trim()}
-              onClick={async () => {
-                const next = await addNoteTaskLink(note.id, taskDraft.trim());
-                onChange(next);
-                setTaskDraft("");
-              }}
-            >
-              Link
-            </Button>
-          </div>
-        </div>
-
-        {note.pageIds.length > 0 && (
-          <div>
-            <div className="mb-1 font-medium">Confluence</div>
-            <ul className="space-y-1">
-              {note.pageIds.map((p) => (
-                <li key={p} className="font-mono">{p}</li>
-              ))}
-            </ul>
-          </div>
-        )}
       </div>
     </SidebarCard>
   );

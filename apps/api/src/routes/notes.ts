@@ -1,7 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
-  createNoteFromChatMessageInputSchema,
   createNoteInputSchema,
   noteSourceValues,
   updateNoteInputSchema,
@@ -36,17 +35,6 @@ export function createNotesRouter({ service }: NotesRouterDeps): Router {
   router.post("/", (req, res, next) => {
     try {
       const note = service.create(createNoteInputSchema.parse(req.body));
-      res.status(201).json({ note });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.post("/from-chat-message", (req, res, next) => {
-    try {
-      const note = service.createFromChatMessage(
-        createNoteFromChatMessageInputSchema.parse(req.body),
-      );
       res.status(201).json({ note });
     } catch (err) {
       next(err);
@@ -91,35 +79,6 @@ export function createNotesRouter({ service }: NotesRouterDeps): Router {
       next(err);
     }
   });
-  router.post("/:id/confluence-links/:pageId", (req, res, next) => {
-    try {
-      res.json({ note: service.addConfluenceLink(req.params.id, req.params.pageId) });
-    } catch (err) {
-      next(err);
-    }
-  });
-  router.delete("/:id/confluence-links/:pageId", (req, res, next) => {
-    try {
-      res.json({ note: service.removeConfluenceLink(req.params.id, req.params.pageId) });
-    } catch (err) {
-      next(err);
-    }
-  });
-  router.post("/:id/task-links/:taskId", (req, res, next) => {
-    try {
-      res.json({ note: service.addTaskLink(req.params.id, req.params.taskId) });
-    } catch (err) {
-      next(err);
-    }
-  });
-  router.delete("/:id/task-links/:taskId", (req, res, next) => {
-    try {
-      res.json({ note: service.removeTaskLink(req.params.id, req.params.taskId) });
-    } catch (err) {
-      next(err);
-    }
-  });
-
   router.post("/:id/tags", (req, res, next) => {
     try {
       const { tag } = tagBodySchema.parse(req.body);

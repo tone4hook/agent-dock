@@ -18,6 +18,10 @@ export function createTodoListsRouter({ service }: TodoListsRouterDeps): Router 
     res.json({ lists: service.listTodoLists() });
   });
 
+  router.get("/by-jira/:key", (req, res) => {
+    res.json({ items: service.listTodoItemsForJira(req.params.key) });
+  });
+
   router.post("/", (req, res, next) => {
     try {
       const list = service.createTodoList(createTodoListInputSchema.parse(req.body));
@@ -82,6 +86,23 @@ export function createTodoListsRouter({ service }: TodoListsRouterDeps): Router 
   router.delete("/:id/items/:itemId", (req, res) => {
     service.deleteTodoItem(req.params.itemId);
     res.json({ ok: true });
+  });
+
+  router.post("/:id/items/:itemId/jira-links/:key", (req, res, next) => {
+    try {
+      res.json({ link: service.addTodoJiraLink(req.params.itemId, req.params.key) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete("/:id/items/:itemId/jira-links/:key", (req, res, next) => {
+    try {
+      service.removeTodoJiraLink(req.params.itemId, req.params.key);
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
   });
 
   return router;

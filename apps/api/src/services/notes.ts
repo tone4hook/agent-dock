@@ -2,7 +2,6 @@ import type { NotesRepo, StickyNotesRepo, TodoListsRepo } from "@agent-dock/db";
 import {
   STICKY_CAP,
   TODO_LIST_CAP,
-  type CreateNoteFromChatMessageInput,
   type CreateNoteInput,
   type CreateStickyNoteInput,
   type CreateTodoItemInput,
@@ -11,6 +10,7 @@ import {
   type NoteSource,
   type StickyNote,
   type TodoItem,
+  type TodoJiraLink,
   type TodoList,
   type UpdateNoteInput,
   type UpdateStickyNoteInput,
@@ -33,8 +33,6 @@ export class LimitExceededError extends Error {
 export interface NoteWithRelations extends Note {
   tags: string[];
   jiraKeys: string[];
-  pageIds: string[];
-  taskIds: string[];
 }
 
 export interface NotesServiceDeps {
@@ -59,22 +57,10 @@ export class NotesService {
 
   create(input: CreateNoteInput): NoteWithRelations {
     const note = this.deps.notes.create({
-      source: input.source,
+      source: "manual",
       title: input.title,
       body: input.body,
-      chatMessageId: input.chatMessageId ?? null,
-      projectId: input.projectId ?? null,
-    });
-    this.applyRelations(note.id, input);
-    return this.requireDetail(note.id);
-  }
-
-  createFromChatMessage(input: CreateNoteFromChatMessageInput): NoteWithRelations {
-    const note = this.deps.notes.create({
-      source: "chat_response",
-      title: input.title,
-      body: input.body,
-      chatMessageId: input.chatMessageId,
+      chatMessageId: null,
       projectId: input.projectId ?? null,
     });
     this.applyRelations(note.id, input);
@@ -96,22 +82,6 @@ export class NotesService {
   }
   removeJiraLink(noteId: string, jiraKey: string): NoteWithRelations {
     this.deps.notes.removeJiraLink(noteId, jiraKey);
-    return this.requireDetail(noteId);
-  }
-  addConfluenceLink(noteId: string, pageId: string): NoteWithRelations {
-    this.deps.notes.addConfluenceLink(noteId, pageId);
-    return this.requireDetail(noteId);
-  }
-  removeConfluenceLink(noteId: string, pageId: string): NoteWithRelations {
-    this.deps.notes.removeConfluenceLink(noteId, pageId);
-    return this.requireDetail(noteId);
-  }
-  addTaskLink(noteId: string, taskId: string): NoteWithRelations {
-    this.deps.notes.addTaskLink(noteId, taskId);
-    return this.requireDetail(noteId);
-  }
-  removeTaskLink(noteId: string, taskId: string): NoteWithRelations {
-    this.deps.notes.removeTaskLink(noteId, taskId);
     return this.requireDetail(noteId);
   }
   addTag(noteId: string, tag: string): NoteWithRelations {
@@ -163,6 +133,10 @@ export class NotesService {
     return { ...list, items: this.deps.todoLists.listItems(id) };
   }
 
+  listTodoItemsForJira(jiraKey: string): TodoItem[] {
+    return this.deps.todoLists.listItemsForJira(jiraKey);
+  }
+
   createTodoList(input: CreateTodoListInput): TodoList & { items: TodoItem[] } {
     if (this.deps.todoLists.countLists() >= TODO_LIST_CAP) {
       throw new LimitExceededError(
@@ -194,6 +168,14 @@ export class NotesService {
     this.deps.todoLists.deleteItem(id);
   }
 
+  addTodoJiraLink(itemId: string, jiraKey: string): TodoJiraLink {
+    return this.deps.todoLists.addJiraLink(itemId, jiraKey);
+  }
+
+  removeTodoJiraLink(itemId: string, jiraKey: string): void {
+    this.deps.todoLists.removeJiraLink(itemId, jiraKey);
+  }
+
   // ---------- internals ----------
 
   private requireDetail(id: string): NoteWithRelations {
@@ -207,18 +189,14 @@ export class NotesService {
       ...note,
       tags: this.deps.notes.listTags(note.id),
       jiraKeys: this.deps.notes.listJiraLinks(note.id),
-      pageIds: this.deps.notes.listConfluenceLinks(note.id),
-      taskIds: this.deps.notes.listTaskLinks(note.id),
     };
   }
 
   private applyRelations(
     noteId: string,
-    input: { tags?: string[]; taskIds?: string[]; jiraKeys?: string[]; pageIds?: string[] },
+    input: { tags?: string[]; jiraKeys?: string[] },
   ): void {
     for (const t of input.tags ?? []) this.deps.notes.addTag(noteId, t);
     for (const k of input.jiraKeys ?? []) this.deps.notes.addJiraLink(noteId, k);
-    for (const p of input.pageIds ?? []) this.deps.notes.addConfluenceLink(noteId, p);
-    for (const t of input.taskIds ?? []) this.deps.notes.addTaskLink(noteId, t);
   }
 }

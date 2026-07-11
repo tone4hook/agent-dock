@@ -12,8 +12,13 @@ resources/neutralino.js
 resources/neutralino.d.ts
 
 # Project-local
-.agent-dock
 .tmp
+
+# Local runtime database & app data
+.agent-dock/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
 
 # Env / secrets
 .env

@@ -162,21 +162,54 @@ export function createAtlassianRouter(deps: AtlassianRouterDeps): Router {
   });
 
   router.get("/jira/issues/:key", async (req, res, next) => {
+    const key = req.params.key.toUpperCase();
+    const cached = cache.getJiraIssue(key);
     try {
       const jira = await svc.getJira();
       const [detail, comments] = await Promise.all([
-        jira.getIssue(req.params.key),
-        jira.getIssueComments(req.params.key),
+        jira.getIssue(key),
+        jira.getIssueComments(key),
       ]);
-      const saved = cache.getJiraIssue(req.params.key) !== null;
-      res.json({ ...detail, comments, saved });
+      const saved = cached !== null;
+      const stored = saved ? cache.upsertJiraIssue(key, { detail, comments }) : null;
+      res.json({
+        ...detail,
+        comments,
+        saved,
+        freshness: "fresh",
+        fetchedAt: stored?.fetchedAt ?? new Date().toISOString(),
+        refreshError: null,
+      });
     } catch (err) {
+      if (cached) {
+        const payload = parseSavedJira(cached.payloadJson);
+        if (payload) {
+          res.json({
+            ...payload.detail,
+            comments: payload.comments,
+            saved: true,
+            freshness: "stale",
+            fetchedAt: cached.fetchedAt,
+            refreshError: err instanceof Error ? err.message : String(err),
+          });
+          return;
+        }
+      }
       next(err);
     }
   });
 
   router.get("/jira/saved", (_req, res) => {
     res.json({ keys: cache.listJiraIssues().map((r) => r.issueKey) });
+  });
+
+  router.get("/jira/saved-details", (_req, res) => {
+    const issues = cache.listJiraIssues().flatMap((row) => {
+      const payload = parseSavedJira(row.payloadJson);
+      if (!payload) return [];
+      return [{ ...payload.detail, key: row.issueKey, fetchedAt: row.fetchedAt, updatedAt: row.updatedAt }];
+    });
+    res.json({ issues });
   });
 
   router.post("/jira/issues/:key/save", async (req, res, next) => {
@@ -268,6 +301,22 @@ export function createAtlassianRouter(deps: AtlassianRouterDeps): Router {
   });
 
   return router;
+}
+
+function parseSavedJira(payloadJson: string): {
+  detail: Record<string, unknown>;
+  comments: unknown[];
+} | null {
+  try {
+    const payload = JSON.parse(payloadJson) as { detail?: unknown; comments?: unknown };
+    if (!payload.detail || typeof payload.detail !== "object") return null;
+    return {
+      detail: payload.detail as Record<string, unknown>,
+      comments: Array.isArray(payload.comments) ? payload.comments : [],
+    };
+  } catch {
+    return null;
+  }
 }
 
 function parseConfluenceDetail(payloadJson: string): { title?: string } | null {

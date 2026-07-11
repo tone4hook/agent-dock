@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
-import type { TodoItem, TodoList } from "@agent-dock/shared";
+import type { TodoItem, TodoJiraLink, TodoList, TodoNoteLink, TodoProjectLink } from "@agent-dock/shared";
 
 interface TodoListRow {
   id: string;
@@ -17,6 +17,24 @@ interface TodoItemRow {
   ord: number;
   created_at: string;
   updated_at: string;
+}
+
+interface TodoJiraLinkRow {
+  todo_item_id: string;
+  jira_key: string;
+  created_at: string;
+}
+
+interface TodoNoteLinkRow {
+  todo_item_id: string;
+  note_id: string;
+  created_at: string;
+}
+
+interface TodoProjectLinkRow {
+  todo_item_id: string;
+  project_id: string;
+  created_at: string;
 }
 
 function mapList(row: TodoListRow): TodoList {
@@ -38,6 +56,18 @@ function mapItem(row: TodoItemRow): TodoItem {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function mapJiraLink(row: TodoJiraLinkRow): TodoJiraLink {
+  return { todoItemId: row.todo_item_id, jiraKey: row.jira_key, createdAt: row.created_at };
+}
+
+function mapNoteLink(row: TodoNoteLinkRow): TodoNoteLink {
+  return { todoItemId: row.todo_item_id, noteId: row.note_id, createdAt: row.created_at };
+}
+
+function mapProjectLink(row: TodoProjectLinkRow): TodoProjectLink {
+  return { todoItemId: row.todo_item_id, projectId: row.project_id, createdAt: row.created_at };
 }
 
 export interface CreateTodoListRow {
@@ -65,11 +95,13 @@ export class TodoListsRepo {
     return (this.db.prepare("SELECT COUNT(*) AS n FROM todo_lists").get() as { n: number }).n;
   }
 
-  listLists(): TodoList[] {
+  listLists(options: { limit?: number; offset?: number } = {}): TodoList[] {
+    const limit = Math.max(1, Math.min(options.limit ?? 500, 500));
+    const offset = Math.max(0, options.offset ?? 0);
     return (
       this.db
-        .prepare("SELECT * FROM todo_lists ORDER BY created_at ASC")
-        .all() as TodoListRow[]
+        .prepare("SELECT * FROM todo_lists ORDER BY created_at ASC LIMIT ? OFFSET ?")
+        .all(limit, offset) as TodoListRow[]
     ).map(mapList);
   }
 
@@ -107,13 +139,28 @@ export class TodoListsRepo {
 
   // ----- Items -----
 
-  listItems(listId: string): TodoItem[] {
+  countItems(listId: string, options: { includeDone?: boolean } = {}): number {
+    const includeDone = options.includeDone ?? true;
+    return (
+      this.db
+        .prepare(`SELECT COUNT(*) AS n FROM todo_items WHERE list_id = ?${includeDone ? "" : " AND done = 0"}`)
+        .get(listId) as { n: number }
+    ).n;
+  }
+
+  listItems(
+    listId: string,
+    options: { includeDone?: boolean; limit?: number; offset?: number } = {},
+  ): TodoItem[] {
+    const limit = Math.max(1, Math.min(options.limit ?? 500, 500));
+    const offset = Math.max(0, options.offset ?? 0);
     return (
       this.db
         .prepare(
-          "SELECT * FROM todo_items WHERE list_id = ? ORDER BY ord ASC, created_at ASC",
+          `SELECT * FROM todo_items WHERE list_id = ?${options.includeDone === false ? " AND done = 0" : ""}
+           ORDER BY ord ASC, created_at ASC LIMIT ? OFFSET ?`,
         )
-        .all(listId) as TodoItemRow[]
+        .all(listId, limit, offset) as TodoItemRow[]
     ).map(mapItem);
   }
 
@@ -147,6 +194,19 @@ export class TodoListsRepo {
     return created;
   }
 
+  createItemWithLinks(
+    input: CreateTodoItemRow,
+    links: { jiraKeys?: string[]; projectIds?: string[]; noteIds?: string[] } = {},
+  ): TodoItem {
+    return this.db.transaction(() => {
+      const item = this.createItem(input);
+      for (const jiraKey of links.jiraKeys ?? []) this.addJiraLink(item.id, jiraKey);
+      for (const projectId of links.projectIds ?? []) this.addProjectLink(item.id, projectId);
+      for (const noteId of links.noteIds ?? []) this.addNoteLink(item.id, noteId);
+      return item;
+    })();
+  }
+
   updateItem(id: string, patch: UpdateTodoItemRow): TodoItem {
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -174,5 +234,111 @@ export class TodoListsRepo {
 
   deleteItem(id: string): void {
     this.db.prepare("DELETE FROM todo_items WHERE id = ?").run(id);
+  }
+
+  // ----- Links -----
+
+  listJiraLinks(itemId: string): TodoJiraLink[] {
+    return (
+      this.db
+        .prepare("SELECT * FROM todo_jira_links WHERE todo_item_id = ? ORDER BY created_at ASC")
+        .all(itemId) as TodoJiraLinkRow[]
+    ).map(mapJiraLink);
+  }
+
+  countItemsForJira(jiraKey: string, options: { includeDone?: boolean } = {}): number {
+    const includeDone = options.includeDone ?? true;
+    return (
+      this.db.prepare(
+        `SELECT COUNT(*) AS n FROM todo_items i
+         JOIN todo_jira_links l ON l.todo_item_id = i.id
+         WHERE l.jira_key = ?${includeDone ? "" : " AND i.done = 0"}`,
+      ).get(jiraKey) as { n: number }
+    ).n;
+  }
+
+  listItemsForJira(
+    jiraKey: string,
+    options: { includeDone?: boolean; limit?: number; offset?: number } = {},
+  ): TodoItem[] {
+    const limit = Math.max(1, Math.min(options.limit ?? 500, 500));
+    const offset = Math.max(0, options.offset ?? 0);
+    return (
+      this.db
+        .prepare(
+          `SELECT i.* FROM todo_items i
+           JOIN todo_jira_links l ON l.todo_item_id = i.id
+           WHERE l.jira_key = ?${options.includeDone === false ? " AND i.done = 0" : ""}
+           ORDER BY i.done ASC, i.ord ASC, i.created_at ASC LIMIT ? OFFSET ?`,
+        )
+        .all(jiraKey, limit, offset) as TodoItemRow[]
+    ).map(mapItem);
+  }
+
+  addJiraLink(itemId: string, jiraKey: string): TodoJiraLink {
+    this.db
+      .prepare("INSERT OR IGNORE INTO todo_jira_links (todo_item_id, jira_key) VALUES (?, ?)")
+      .run(itemId, jiraKey);
+    const row = this.db
+      .prepare("SELECT * FROM todo_jira_links WHERE todo_item_id = ? AND jira_key = ?")
+      .get(itemId, jiraKey) as TodoJiraLinkRow | undefined;
+    if (!row) throw new Error("Failed to link todo to Jira issue");
+    return mapJiraLink(row);
+  }
+
+  removeJiraLink(itemId: string, jiraKey: string): void {
+    this.db
+      .prepare("DELETE FROM todo_jira_links WHERE todo_item_id = ? AND jira_key = ?")
+      .run(itemId, jiraKey);
+  }
+
+  listNoteLinks(itemId: string): TodoNoteLink[] {
+    return (
+      this.db
+        .prepare("SELECT * FROM todo_note_links WHERE todo_item_id = ? ORDER BY created_at ASC")
+        .all(itemId) as TodoNoteLinkRow[]
+    ).map(mapNoteLink);
+  }
+
+  addNoteLink(itemId: string, noteId: string): TodoNoteLink {
+    this.db
+      .prepare("INSERT OR IGNORE INTO todo_note_links (todo_item_id, note_id) VALUES (?, ?)")
+      .run(itemId, noteId);
+    const row = this.db
+      .prepare("SELECT * FROM todo_note_links WHERE todo_item_id = ? AND note_id = ?")
+      .get(itemId, noteId) as TodoNoteLinkRow | undefined;
+    if (!row) throw new Error("Failed to link todo to note");
+    return mapNoteLink(row);
+  }
+
+  removeNoteLink(itemId: string, noteId: string): void {
+    this.db
+      .prepare("DELETE FROM todo_note_links WHERE todo_item_id = ? AND note_id = ?")
+      .run(itemId, noteId);
+  }
+
+  listProjectLinks(itemId: string): TodoProjectLink[] {
+    return (
+      this.db
+        .prepare("SELECT * FROM todo_project_links WHERE todo_item_id = ? ORDER BY created_at ASC")
+        .all(itemId) as TodoProjectLinkRow[]
+    ).map(mapProjectLink);
+  }
+
+  addProjectLink(itemId: string, projectId: string): TodoProjectLink {
+    this.db
+      .prepare("INSERT OR IGNORE INTO todo_project_links (todo_item_id, project_id) VALUES (?, ?)")
+      .run(itemId, projectId);
+    const row = this.db
+      .prepare("SELECT * FROM todo_project_links WHERE todo_item_id = ? AND project_id = ?")
+      .get(itemId, projectId) as TodoProjectLinkRow | undefined;
+    if (!row) throw new Error("Failed to link todo to project");
+    return mapProjectLink(row);
+  }
+
+  removeProjectLink(itemId: string, projectId: string): void {
+    this.db
+      .prepare("DELETE FROM todo_project_links WHERE todo_item_id = ? AND project_id = ?")
+      .run(itemId, projectId);
   }
 }

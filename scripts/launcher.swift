@@ -12,10 +12,9 @@
 //      gh, git) resolve under launchd's minimal default PATH.
 //   3. Fork the API child via Node + launch-api.mjs, redirecting
 //      stdio to ~/Library/Logs/agent-dock-api.log.
-//   4. Reap the child on launcher exit (atexit + signal handlers).
-//   5. chdir to Contents/Resources/, then execv the Neutralino
-//      binary (replaces the launcher process; Neutralino finds
-//      resources.neu adjacent to itself).
+//   4. Launch Neutralino as a supervised child process.
+//   5. Forward shutdown signals and wait for the API to close cleanly
+//      when the Neutralino window exits.
 
 import Foundation
 import Darwin
@@ -109,6 +108,31 @@ func findNode() -> String? {
     return nil
 }
 
+/// Version managers such as Volta can put a shim at `which node` that
+/// spawns the real runtime as a different process. Resolve `process.execPath`
+/// so Foundation supervises the actual Node process rather than a short-lived
+/// shim whose descendants would otherwise become orphaned.
+func resolveNodeExecutable(_ command: String) -> String {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: command)
+    p.arguments = ["-p", "process.execPath"]
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    p.standardError = Pipe()
+    do {
+        try p.run()
+        p.waitUntilExit()
+        if p.terminationStatus == 0 {
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let resolved = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !resolved.isEmpty && isExecutable(resolved) { return resolved }
+        }
+    } catch {
+        // Fall back to the discovered command; startup will surface any error.
+    }
+    return command
+}
+
 // MARK: - Resolve bundle paths
 
 guard let resourcePath = Bundle.main.resourcePath else {
@@ -130,9 +154,10 @@ guard exists(launchApi) else {
 
 // MARK: - Node lookup
 
-guard let nodeBin = findNode() else {
+guard let nodeCommand = findNode() else {
     alertAndExit("Agent*Dock requires Node.js 20+. Install Node from https://nodejs.org and relaunch.")
 }
+let nodeBin = resolveNodeExecutable(nodeCommand)
 let nodeDir = (nodeBin as NSString).deletingLastPathComponent
 
 // MARK: - Log file
@@ -191,33 +216,39 @@ do {
 let apiPid = api.processIdentifier
 logHandle.write(Data("[agent-dock] api pid=\(apiPid)\n".utf8))
 
-// MARK: - Reap child on exit
+// MARK: - Spawn and supervise Neutralino
 
-func reapAndExit(_ sig: Int32) {
+let neutralino = Process()
+neutralino.executableURL = URL(fileURLWithPath: neutralinoPath)
+neutralino.arguments = ["--window-mode=window"]
+neutralino.currentDirectoryURL = URL(fileURLWithPath: resourcePath)
+neutralino.environment = childEnv
+neutralino.standardOutput = logHandle
+neutralino.standardError = logHandle
+
+do {
+    try neutralino.run()
+} catch {
+    api.terminate()
+    alertAndExit("Failed to launch Agent*Dock window: \(error.localizedDescription)")
+}
+let neutralinoPid = neutralino.processIdentifier
+logHandle.write(Data("[agent-dock] neutralino pid=\(neutralinoPid)\n".utf8))
+
+func stopChildrenAndExit(_ sig: Int32) {
+    kill(neutralinoPid, SIGTERM)
     kill(apiPid, SIGTERM)
     exit(sig == 0 ? 0 : 128 + sig)
 }
-atexit { kill(apiPid, SIGTERM) }
-signal(SIGTERM) { _ in reapAndExit(SIGTERM) }
-signal(SIGINT)  { _ in reapAndExit(SIGINT)  }
-signal(SIGHUP)  { _ in reapAndExit(SIGHUP)  }
+signal(SIGTERM) { _ in stopChildrenAndExit(SIGTERM) }
+signal(SIGINT)  { _ in stopChildrenAndExit(SIGINT)  }
+signal(SIGHUP)  { _ in stopChildrenAndExit(SIGHUP)  }
 
-// MARK: - chdir + execv into Neutralino
-
-guard chdir(resourcePath) == 0 else {
-    alertAndExit("chdir to Contents/Resources failed: \(String(cString: strerror(errno)))")
+neutralino.waitUntilExit()
+let neutralinoStatus = neutralino.terminationStatus
+if api.isRunning {
+    api.terminate()
 }
-
-// execv replaces the current process. argv[0] is the program name
-// shown in ps; argv[1..] is the actual arg list. Pass --window-mode=window
-// so Neutralino opens its window rather than the dev cloud-window mode.
-let argv: [UnsafeMutablePointer<CChar>?] = [
-    strdup("neutralino"),
-    strdup("--window-mode=window"),
-    nil,
-]
-execv(neutralinoPath, argv)
-
-// execv only returns on failure.
-let err = String(cString: strerror(errno))
-alertAndExit("execv neutralino failed: \(err)")
+api.waitUntilExit()
+logHandle.write(Data("[agent-dock] shutdown complete; neutralino status=\(neutralinoStatus)\n".utf8))
+exit(neutralinoStatus)

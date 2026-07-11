@@ -43,7 +43,7 @@ export function NoteCard({ note, navigate }: NoteCardProps) {
       )}
       <div className="mt-3 flex items-center justify-between border-t border-border pt-2 text-[11px]">
         <span className="text-muted-foreground">
-          {note.taskIds.length} tasks · {note.jiraKeys.length} jira · {note.pageIds.length} pages
+          {note.jiraKeys.length} jira link{note.jiraKeys.length === 1 ? "" : "s"}
         </span>
         <span className="inline-flex items-center text-muted-foreground">
           open <ChevronRight className="h-3 w-3" />

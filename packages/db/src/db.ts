@@ -1,9 +1,10 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 export function defaultDataDir(): string {
-  return process.env.AGENT_DOCK_DATA_DIR ?? join(process.cwd(), ".agent-dock");
+  return process.env.AGENT_DOCK_DATA_DIR ?? join(homedir(), ".agent-dock");
 }
 
 export function openDatabase(path = join(defaultDataDir(), "agent-dock.sqlite")): Database.Database {

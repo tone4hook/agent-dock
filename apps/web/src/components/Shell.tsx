@@ -3,7 +3,6 @@ import type { Project } from "@agent-dock/shared";
 import { Sidebar } from "@/components/Sidebar";
 import { WorkspaceProjectSwitcher } from "@/components/WorkspaceProjectSwitcher";
 import { useMediaQuery } from "@/lib/useMediaQuery";
-import type { NavBadges } from "@/lib/routes";
 import type { Navigate, Route } from "@/lib/router";
 
 interface ShellProps {
@@ -13,7 +12,6 @@ interface ShellProps {
   projects: Project[];
   activeProjectId: string | null;
   onSelectProject: (id: string) => void;
-  navBadges?: NavBadges;
   children: React.ReactNode;
 }
 
@@ -24,7 +22,6 @@ export function Shell({
   projects,
   activeProjectId,
   onSelectProject,
-  navBadges,
   children,
 }: ShellProps) {
   const collapsed = useMediaQuery("(max-width: 900px)");
@@ -35,7 +32,6 @@ export function Shell({
         route={route}
         navigate={navigate}
         collapsed={collapsed}
-        badges={navBadges}
         switcherSlot={
           collapsed ? null : (
             <WorkspaceProjectSwitcher

@@ -440,6 +440,232 @@ ALTER TABLE pipeline_steps_new RENAME TO pipeline_steps;
 CREATE INDEX IF NOT EXISTS idx_pipeline_steps_run ON pipeline_steps(run_id);
 CREATE INDEX IF NOT EXISTS idx_pipeline_steps_status ON pipeline_steps(status);
 `
+  },
+  {
+    id: "007_workstation_context",
+    sql: `
+CREATE TABLE IF NOT EXISTS context_entries (
+  id TEXT PRIMARY KEY,
+  scope_type TEXT NOT NULL
+    CHECK (scope_type IN ('workspace','project','jira','note','todo')),
+  scope_id TEXT NOT NULL,
+  author TEXT NOT NULL DEFAULT 'user'
+    CHECK (author IN ('user','claude','system')),
+  kind TEXT NOT NULL DEFAULT 'note'
+    CHECK (kind IN ('note','investigation','plan','decision','constraint','legacy')),
+  title TEXT,
+  body_md TEXT NOT NULL DEFAULT '',
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_context_entries_scope
+  ON context_entries(scope_type, scope_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_context_entries_kind
+  ON context_entries(kind, updated_at DESC);
+
+INSERT OR IGNORE INTO context_entries
+  (id, scope_type, scope_id, author, kind, title, body_md, metadata_json, created_at, updated_at)
+SELECT
+  id,
+  CASE
+    WHEN scope_type IN ('project','jira') THEN scope_type
+    ELSE 'workspace'
+  END AS scope_type,
+  CASE
+    WHEN scope_type IN ('project','jira') THEN scope_id
+    ELSE 'legacy'
+  END AS scope_id,
+  CASE
+    WHEN kind IN ('haiku_explored','review_feedback','clarification_answers') THEN 'claude'
+    ELSE 'user'
+  END AS author,
+  CASE
+    WHEN kind = 'haiku_explored' THEN 'investigation'
+    WHEN kind = 'review_feedback' THEN 'decision'
+    WHEN kind = 'clarification_answers' THEN 'note'
+    ELSE 'legacy'
+  END AS kind,
+  'Imported ' || scope_type || ' context' AS title,
+  body_md,
+  '{"legacy":true}' AS metadata_json,
+  created_at,
+  updated_at
+FROM meta_contexts;
+
+CREATE TABLE IF NOT EXISTS todo_jira_links (
+  todo_item_id TEXT NOT NULL,
+  jira_key TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (todo_item_id, jira_key),
+  FOREIGN KEY (todo_item_id) REFERENCES todo_items(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_todo_jira_links_key ON todo_jira_links(jira_key);
+
+CREATE TABLE IF NOT EXISTS todo_note_links (
+  todo_item_id TEXT NOT NULL,
+  note_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (todo_item_id, note_id),
+  FOREIGN KEY (todo_item_id) REFERENCES todo_items(id) ON DELETE CASCADE,
+  FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_todo_note_links_note ON todo_note_links(note_id);
+
+CREATE TABLE IF NOT EXISTS todo_project_links (
+  todo_item_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (todo_item_id, project_id),
+  FOREIGN KEY (todo_item_id) REFERENCES todo_items(id) ON DELETE CASCADE,
+  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_todo_project_links_project ON todo_project_links(project_id);
+`
+  },
+  {
+    id: "008_work_tasks",
+    sql: `
+CREATE TABLE IF NOT EXISTS work_tasks (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description_md TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open'
+    CHECK (status IN ('open','in_progress','blocked','done','archived')),
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_work_tasks_status ON work_tasks(status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS work_task_projects (
+  work_task_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  is_primary INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (work_task_id, project_id),
+  FOREIGN KEY (work_task_id) REFERENCES work_tasks(id) ON DELETE CASCADE,
+  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_work_task_primary_project
+  ON work_task_projects(work_task_id) WHERE is_primary = 1;
+CREATE INDEX IF NOT EXISTS idx_work_task_projects_project ON work_task_projects(project_id);
+
+CREATE TABLE IF NOT EXISTS work_task_jira_links (
+  work_task_id TEXT NOT NULL,
+  jira_key TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (work_task_id, jira_key),
+  FOREIGN KEY (work_task_id) REFERENCES work_tasks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_work_task_jira_key ON work_task_jira_links(jira_key);
+
+CREATE TABLE IF NOT EXISTS work_task_note_links (
+  work_task_id TEXT NOT NULL,
+  note_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (work_task_id, note_id),
+  FOREIGN KEY (work_task_id) REFERENCES work_tasks(id) ON DELETE CASCADE,
+  FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_work_task_note_id ON work_task_note_links(note_id);
+
+CREATE TABLE IF NOT EXISTS work_task_files (
+  id TEXT PRIMARY KEY,
+  work_task_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  relative_path TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  author TEXT NOT NULL DEFAULT 'user' CHECK (author IN ('user','claude')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (work_task_id, project_id, relative_path),
+  FOREIGN KEY (work_task_id) REFERENCES work_tasks(id) ON DELETE CASCADE,
+  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_work_task_files_task ON work_task_files(work_task_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS work_sessions (
+  id TEXT PRIMARY KEY,
+  work_task_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  terminal_id TEXT,
+  status TEXT NOT NULL DEFAULT 'active'
+    CHECK (status IN ('active','completed','interrupted','abandoned')),
+  focus_json TEXT NOT NULL,
+  handoff_md TEXT NOT NULL DEFAULT '',
+  started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ended_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (work_task_id) REFERENCES work_tasks(id) ON DELETE CASCADE,
+  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS idx_work_sessions_task ON work_sessions(work_task_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_work_sessions_status ON work_sessions(status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_work_sessions_terminal ON work_sessions(terminal_id);
+
+CREATE TABLE context_entries_new (
+  id TEXT PRIMARY KEY,
+  scope_type TEXT NOT NULL
+    CHECK (scope_type IN ('workspace','project','jira','note','todo','work_task','work_session')),
+  scope_id TEXT NOT NULL,
+  author TEXT NOT NULL DEFAULT 'user'
+    CHECK (author IN ('user','claude','system')),
+  kind TEXT NOT NULL DEFAULT 'note'
+    CHECK (kind IN ('note','investigation','plan','decision','constraint','handoff','legacy')),
+  title TEXT,
+  body_md TEXT NOT NULL DEFAULT '',
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+INSERT INTO context_entries_new
+  (id, scope_type, scope_id, author, kind, title, body_md, metadata_json, created_at, updated_at)
+SELECT id, scope_type, scope_id, author, kind, title, body_md, metadata_json, created_at, updated_at
+FROM context_entries;
+DROP TABLE context_entries;
+ALTER TABLE context_entries_new RENAME TO context_entries;
+CREATE INDEX idx_context_entries_scope
+  ON context_entries(scope_type, scope_id, updated_at DESC);
+CREATE INDEX idx_context_entries_kind
+  ON context_entries(kind, updated_at DESC);
+
+INSERT OR IGNORE INTO work_tasks
+  (id, title, description_md, status, metadata_json, created_at, updated_at)
+SELECT
+  id,
+  title,
+  description_md,
+  'archived',
+  json_object(
+    'legacy', 1,
+    'legacyStatus', status,
+    'baseRefOverride', base_ref_override,
+    'currentSessionId', current_session_id
+  ),
+  created_at,
+  updated_at
+FROM tasks;
+
+INSERT OR IGNORE INTO work_task_projects (work_task_id, project_id, is_primary, created_at)
+SELECT id, project_id, 1, created_at FROM tasks;
+
+INSERT OR IGNORE INTO work_task_jira_links (work_task_id, jira_key, created_at)
+SELECT task_id, jira_key, created_at FROM task_jira_links;
+
+INSERT OR IGNORE INTO work_task_note_links (work_task_id, note_id)
+SELECT task_id, note_id FROM note_task_links;
+
+UPDATE context_entries
+SET
+  scope_type = 'work_task',
+  scope_id = (
+    SELECT scope_id FROM meta_contexts
+    WHERE meta_contexts.id = context_entries.id AND meta_contexts.scope_type = 'task'
+  )
+WHERE id IN (SELECT id FROM meta_contexts WHERE scope_type = 'task');
+`
   }
 ];
 

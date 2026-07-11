@@ -1,0 +1,12 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "agent-dock-extension",
+  "version": "0.1.0",
+  "description": "Project-customizable workflow guidance for AgentDock work tasks and handoffs",
+  "author": {
+    "name": "AgentDock"
+  },
+  "skills": [
+    "./"
+  ]
+}

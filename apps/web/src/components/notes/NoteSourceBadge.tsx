@@ -1,4 +1,4 @@
-import { MessageSquare, Pencil } from "lucide-react";
+import { Archive, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { NoteSource } from "@agent-dock/shared";
 
@@ -15,8 +15,8 @@ export function NoteSourceBadge({ source }: NoteSourceBadgeProps) {
           "border-primary/40 bg-primary/10 text-primary",
         )}
       >
-        <MessageSquare className="h-3 w-3" />
-        chat
+        <Archive className="h-3 w-3" />
+        imported
       </span>
     );
   }

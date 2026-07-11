@@ -13,9 +13,10 @@
     "dev": "node scripts/dev-supervisor.mjs",
     "neutralino:dev": "neu run",
     "neutralino:build": "neu build",
-    "build:packages": "npm run build -w @agent-dock/shared && npm run build -w @agent-dock/atlassian && npm run build -w @agent-dock/db && npm run build -w @agent-dock/artifacts && npm run build -w @agent-dock/worktrees && npm run build -w @agent-dock/workflows && npm run build -w @agent-dock/agents && npm run build -w @agent-dock/orchestrator",
+    "build:packages": "npm run build -w @agent-dock/shared && npm run build -w @agent-dock/atlassian && npm run build -w @agent-dock/db",
     "build": "npm run build:packages && npm run build -w @agent-dock/api && npm run build -w @agent-dock/web && npm run neutralino:build",
     "typecheck": "npm run build:packages && npm run typecheck -w @agent-dock/api && npm run typecheck -w @agent-dock/web",
+    "test": "npm run test -w @agent-dock/atlassian && npm run test -w @agent-dock/db && npm run test -w @agent-dock/api && npm run test -w @agent-dock/web",
     "db:migrate": "tsx apps/api/src/migrate.ts",
     "package:mac": "node scripts/build-mac.mjs",
     "package:mac:signed": "node scripts/build-mac.mjs --sign",
@@ -28,8 +29,8 @@
     "@neutralinojs/neu": "^11.5.0",
     "@types/node": "^24.3.1",
     "concurrently": "^9.2.1",
-    "tsx": "^4.20.5",
     "tree-kill": "^1.2.2",
+    "tsx": "^4.23.0",
     "typescript": "^5.8.3"
   }
 }

@@ -9,6 +9,8 @@ import { StickyEditDialog } from "@/components/notes/StickyEditDialog";
 import { StickyStrip } from "@/components/notes/StickyStrip";
 import { TodoEditDialog, type TodoListWithItems } from "@/components/notes/TodoEditDialog";
 import { TodoListsRow } from "@/components/notes/TodoListsRow";
+import { WorkTasksPanel } from "@/components/work/WorkTasksPanel";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   createNote,
   createSticky,
@@ -33,6 +35,7 @@ interface NotesPageProps {
 }
 
 export function NotesPage({ projects, navigate }: NotesPageProps) {
+  const [tab, setTab] = React.useState<"tasks" | "notes" | "todos">("tasks");
   const [stickies, setStickies] = React.useState<StickyNote[]>([]);
   const [todoLists, setTodoLists] = React.useState<TodoListWithItems[]>([]);
   const [notes, setNotes] = React.useState<NoteWithRelations[]>([]);
@@ -115,7 +118,6 @@ export function NotesPage({ projects, navigate }: NotesPageProps) {
   async function handleNewNote() {
     try {
       const note = await createNote({
-        source: "manual",
         title: "Untitled note",
         body: "",
         projectId: projectFilter === "all" ? null : projectFilter,
@@ -129,22 +131,25 @@ export function NotesPage({ projects, navigate }: NotesPageProps) {
   return (
     <>
       <TopBar
-        title="Notes"
-        sub="Sticky reminders · ToDo lists · Notes (manual + saved chat responses)"
+        title="Work"
+        sub="Tracked tasks, durable notes, and local action items for Claude Code"
         right={
           <>
-            <Button variant="outline" size="sm" onClick={openNewSticky}>
-              <Plus className="h-4 w-4" />
-              Sticky
-            </Button>
-            <Button variant="outline" size="sm" onClick={openNewTodo}>
-              <Plus className="h-4 w-4" />
-              ToDo list
-            </Button>
-            <Button size="sm" onClick={() => void handleNewNote()}>
-              <Plus className="h-4 w-4" />
-              New note
-            </Button>
+            {tab === "notes" ? (
+              <>
+                <Button variant="outline" size="sm" onClick={openNewSticky}>
+                  <Plus className="h-4 w-4" /> Sticky
+                </Button>
+                <Button size="sm" onClick={() => void handleNewNote()}>
+                  <Plus className="h-4 w-4" /> New note
+                </Button>
+              </>
+            ) : null}
+            {tab === "todos" ? (
+              <Button size="sm" onClick={openNewTodo}>
+                <Plus className="h-4 w-4" /> ToDo list
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -157,36 +162,44 @@ export function NotesPage({ projects, navigate }: NotesPageProps) {
             </div>
           )}
 
-          <StickyStrip
-            stickies={stickies}
-            onAdd={openNewSticky}
-            onEdit={openExistingSticky}
-            onDelete={(id) => void handleStickyDeleteFromCard(id)}
-          />
-
-          <TodoListsRow
-            lists={todoLists}
-            onAdd={openNewTodo}
-            onEdit={openExistingTodo}
-          />
-
-          <section>
-            <div className="mb-2 flex items-baseline justify-between px-1">
-              <h2 className="text-sm font-semibold">Notes</h2>
-              <NoteFilters
-                source={source}
-                onSourceChange={setSource}
-                projectId={projectFilter}
-                onProjectChange={setProjectFilter}
-                projects={projects}
-                query={query}
-                onQueryChange={setQuery}
-                sort={sort}
-                onSortChange={setSort}
+          <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
+            <TabsList>
+              <TabsTrigger value="tasks">Tasks</TabsTrigger>
+              <TabsTrigger value="notes">Notes</TabsTrigger>
+              <TabsTrigger value="todos">Todos</TabsTrigger>
+            </TabsList>
+            <TabsContent value="tasks" className="mt-5">
+              <WorkTasksPanel projects={projects} navigate={navigate} />
+            </TabsContent>
+            <TabsContent value="notes" className="mt-5 space-y-6">
+              <StickyStrip
+                stickies={stickies}
+                onAdd={openNewSticky}
+                onEdit={openExistingSticky}
+                onDelete={(id) => void handleStickyDeleteFromCard(id)}
               />
-            </div>
-            <NotesGrid notes={notes} navigate={navigate} />
-          </section>
+              <section>
+                <div className="mb-2 flex items-baseline justify-between px-1">
+                  <h2 className="text-sm font-semibold">Notes</h2>
+                  <NoteFilters
+                    source={source}
+                    onSourceChange={setSource}
+                    projectId={projectFilter}
+                    onProjectChange={setProjectFilter}
+                    projects={projects}
+                    query={query}
+                    onQueryChange={setQuery}
+                    sort={sort}
+                    onSortChange={setSort}
+                  />
+                </div>
+                <NotesGrid notes={notes} navigate={navigate} />
+              </section>
+            </TabsContent>
+            <TabsContent value="todos" className="mt-5">
+              <TodoListsRow lists={todoLists} onAdd={openNewTodo} onEdit={openExistingTodo} />
+            </TabsContent>
+          </Tabs>
         </div>
       </div>
 

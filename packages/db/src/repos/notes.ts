@@ -45,40 +45,31 @@ export interface NoteListFilter {
   projectId?: string;
   q?: string;
   tag?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export class NotesRepo {
   constructor(private readonly db: Database.Database) {}
 
-  count(): number {
-    return (this.db.prepare("SELECT COUNT(*) AS n FROM notes").get() as { n: number }).n;
+  count(filter: Omit<NoteListFilter, "limit" | "offset"> = {}): number {
+    const { where, params } = noteFilters(filter);
+    return (
+      this.db
+        .prepare(`SELECT COUNT(*) AS n FROM notes${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`)
+        .get(...params) as { n: number }
+    ).n;
   }
 
   list(filter: NoteListFilter = {}): Note[] {
-    const where: string[] = [];
-    const params: unknown[] = [];
-    if (filter.source) {
-      where.push("source = ?");
-      params.push(filter.source);
-    }
-    if (filter.projectId) {
-      where.push("project_id = ?");
-      params.push(filter.projectId);
-    }
-    if (filter.q) {
-      where.push("(title LIKE ? OR body LIKE ?)");
-      const like = `%${filter.q}%`;
-      params.push(like, like);
-    }
-    if (filter.tag) {
-      where.push("id IN (SELECT note_id FROM note_tags WHERE tag = ?)");
-      params.push(filter.tag);
-    }
+    const { where, params } = noteFilters(filter);
+    const limit = Math.max(1, Math.min(filter.limit ?? 500, 500));
+    const offset = Math.max(0, filter.offset ?? 0);
     const sql =
       "SELECT * FROM notes" +
       (where.length ? ` WHERE ${where.join(" AND ")}` : "") +
-      " ORDER BY updated_at DESC";
-    return (this.db.prepare(sql).all(...params) as NoteRow[]).map(mapNote);
+      " ORDER BY updated_at DESC LIMIT ? OFFSET ?";
+    return (this.db.prepare(sql).all(...params, limit, offset) as NoteRow[]).map(mapNote);
   }
 
   get(id: string): Note | null {
@@ -86,6 +77,15 @@ export class NotesRepo {
       | NoteRow
       | undefined;
     return row ? mapNote(row) : null;
+  }
+
+  getMany(ids: string[]): Note[] {
+    const uniqueIds = [...new Set(ids)].slice(0, 500);
+    if (uniqueIds.length === 0) return [];
+    const placeholders = uniqueIds.map(() => "?").join(", ");
+    return (
+      this.db.prepare(`SELECT * FROM notes WHERE id IN (${placeholders})`).all(...uniqueIds) as NoteRow[]
+    ).map(mapNote);
   }
 
   create(input: CreateNoteRow): Note {
@@ -106,6 +106,18 @@ export class NotesRepo {
     const created = this.get(id);
     if (!created) throw new Error("Failed to create note");
     return created;
+  }
+
+  createWithRelations(
+    input: CreateNoteRow,
+    relations: { jiraKeys?: string[]; tags?: string[] } = {},
+  ): Note {
+    return this.db.transaction(() => {
+      const note = this.create(input);
+      for (const jiraKey of relations.jiraKeys ?? []) this.addJiraLink(note.id, jiraKey);
+      for (const tag of relations.tags ?? []) this.addTag(note.id, tag);
+      return note;
+    })();
   }
 
   update(id: string, patch: UpdateNoteRow): Note {
@@ -157,40 +169,15 @@ export class NotesRepo {
       .run(noteId, jiraKey);
   }
 
-  listConfluenceLinks(noteId: string): string[] {
+  listForJira(jiraKey: string, limit = 50): Note[] {
     return (
-      this.db
-        .prepare("SELECT page_id FROM note_confluence_links WHERE note_id = ?")
-        .all(noteId) as Array<{ page_id: string }>
-    ).map((r) => r.page_id);
-  }
-  addConfluenceLink(noteId: string, pageId: string): void {
-    this.db
-      .prepare("INSERT OR IGNORE INTO note_confluence_links (note_id, page_id) VALUES (?, ?)")
-      .run(noteId, pageId);
-  }
-  removeConfluenceLink(noteId: string, pageId: string): void {
-    this.db
-      .prepare("DELETE FROM note_confluence_links WHERE note_id = ? AND page_id = ?")
-      .run(noteId, pageId);
-  }
-
-  listTaskLinks(noteId: string): string[] {
-    return (
-      this.db
-        .prepare("SELECT task_id FROM note_task_links WHERE note_id = ?")
-        .all(noteId) as Array<{ task_id: string }>
-    ).map((r) => r.task_id);
-  }
-  addTaskLink(noteId: string, taskId: string): void {
-    this.db
-      .prepare("INSERT OR IGNORE INTO note_task_links (note_id, task_id) VALUES (?, ?)")
-      .run(noteId, taskId);
-  }
-  removeTaskLink(noteId: string, taskId: string): void {
-    this.db
-      .prepare("DELETE FROM note_task_links WHERE note_id = ? AND task_id = ?")
-      .run(noteId, taskId);
+      this.db.prepare(
+        `SELECT n.* FROM notes n
+         JOIN note_jira_links l ON l.note_id = n.id
+         WHERE l.jira_key = ?
+         ORDER BY n.updated_at DESC LIMIT ?`,
+      ).all(jiraKey, Math.max(1, Math.min(limit, 500))) as NoteRow[]
+    ).map(mapNote);
   }
 
   listTags(noteId: string): string[] {
@@ -210,4 +197,30 @@ export class NotesRepo {
       .prepare("DELETE FROM note_tags WHERE note_id = ? AND tag = ?")
       .run(noteId, tag);
   }
+}
+
+function noteFilters(filter: Omit<NoteListFilter, "limit" | "offset">): {
+  where: string[];
+  params: unknown[];
+} {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (filter.source) {
+    where.push("source = ?");
+    params.push(filter.source);
+  }
+  if (filter.projectId) {
+    where.push("project_id = ?");
+    params.push(filter.projectId);
+  }
+  if (filter.q) {
+    where.push("(title LIKE ? OR body LIKE ?)");
+    const like = `%${filter.q}%`;
+    params.push(like, like);
+  }
+  if (filter.tag) {
+    where.push("id IN (SELECT note_id FROM note_tags WHERE tag = ?)");
+    params.push(filter.tag);
+  }
+  return { where, params };
 }

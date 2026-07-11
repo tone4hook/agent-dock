@@ -1,46 +1,30 @@
 import { z } from "zod";
 
-// ---------- Enum value tuples ----------
+// ---------- Core workstation records ----------
 
-export const taskStatusValues = ["open", "in_progress", "done", "abandoned"] as const;
-export const sessionStatusValues = [
-  "draft",
-  "running",
-  "awaiting_approval",
-  "awaiting_clarification",
-  "paused",
-  "completed",
-  "failed",
-  "cancelled",
+export const contextEntryScopeValues = [
+  "workspace",
+  "project",
+  "jira",
+  "note",
+  "todo",
+  "work_task",
+  "work_session",
 ] as const;
-export const stepStatusValues = [
-  "pending",
-  "running",
-  "completed",
-  "failed",
-  "cancelled",
+export const contextEntryAuthorValues = ["user", "claude", "system"] as const;
+export const contextEntryKindValues = [
+  "note",
+  "investigation",
+  "plan",
+  "decision",
+  "constraint",
+  "handoff",
+  "legacy",
 ] as const;
-export const workflowRunStatusValues = [
-  "running",
-  "completed",
-  "failed",
-  "cancelled",
-] as const;
-export const roleValues = ["investigate", "clarify", "plan", "validate", "implement", "code_review"] as const;
-export const runnerValues = ["host", "docker"] as const;
-export const metaContextScopeValues = ["project", "task", "jira", "confluence"] as const;
-export const metaContextKindValues = ["manual", "haiku_explored", "review_feedback", "clarification_answers"] as const;
 
-export type TaskStatus = (typeof taskStatusValues)[number];
-export type SessionStatus = (typeof sessionStatusValues)[number];
-export type StepStatus = (typeof stepStatusValues)[number];
-export type WorkflowRunStatus = (typeof workflowRunStatusValues)[number];
-export type Role = (typeof roleValues)[number];
-export type Runner = (typeof runnerValues)[number];
-export type MetaContextScope = (typeof metaContextScopeValues)[number];
-export type MetaContextKind = (typeof metaContextKindValues)[number];
-
-// ---------- Record schemas (DB row shape, camelCase) ----------
+export type ContextEntryScope = (typeof contextEntryScopeValues)[number];
+export type ContextEntryAuthor = (typeof contextEntryAuthorValues)[number];
+export type ContextEntryKind = (typeof contextEntryKindValues)[number];
 
 export const projectSchema = z.object({
   id: z.string(),
@@ -50,32 +34,6 @@ export const projectSchema = z.object({
   archivedAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
-});
-
-export const taskSchema = z.object({
-  id: z.string(),
-  projectId: z.string(),
-  title: z.string(),
-  descriptionMd: z.string(),
-  baseRefOverride: z.string().nullable(),
-  status: z.enum(taskStatusValues),
-  currentSessionId: z.string().nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-
-export const taskJiraLinkSchema = z.object({
-  taskId: z.string(),
-  jiraKey: z.string(),
-  role: z.string(),
-  createdAt: z.string(),
-});
-
-export const taskConfluenceLinkSchema = z.object({
-  taskId: z.string(),
-  pageId: z.string(),
-  role: z.string(),
-  createdAt: z.string(),
 });
 
 export const jiraIssueSchema = z.object({
@@ -104,102 +62,27 @@ export const confluencePageContextSchema = z.object({
   updatedAt: z.string(),
 });
 
-export const metaContextSchema = z.object({
+export const contextEntrySchema = z.object({
   id: z.string(),
-  scopeType: z.enum(metaContextScopeValues),
+  scopeType: z.enum(contextEntryScopeValues),
   scopeId: z.string(),
-  kind: z.enum(metaContextKindValues),
+  author: z.enum(contextEntryAuthorValues),
+  kind: z.enum(contextEntryKindValues),
+  title: z.string().nullable(),
   bodyMd: z.string(),
+  metadataJson: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
-
-export const sessionSchema = z.object({
-  id: z.string(),
-  taskId: z.string(),
-  baseRef: z.string(),
-  branch: z.string(),
-  worktreePath: z.string(),
-  status: z.enum(sessionStatusValues),
-  currentStepId: z.string().nullable(),
-  startedAt: z.string().nullable(),
-  endedAt: z.string().nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-
-export const workflowRunSchema = z.object({
-  id: z.string(),
-  sessionId: z.string(),
-  workflowDefId: z.string(),
-  status: z.enum(workflowRunStatusValues),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-
-export const pipelineStepSchema = z.object({
-  id: z.string(),
-  runId: z.string(),
-  ord: z.number().int(),
-  role: z.enum(roleValues),
-  runner: z.enum(runnerValues),
-  threadId: z.string().nullable(),
-  status: z.enum(stepStatusValues),
-  startedAt: z.string().nullable(),
-  endedAt: z.string().nullable(),
-  dependsOn: z.array(z.string()),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-
-export const stepEventSchema = z.object({
-  id: z.number().int(),
-  stepId: z.string(),
-  kind: z.string(),
-  payloadJson: z.string(),
-  createdAt: z.string(),
-});
-
-export const stepArtifactSchema = z.object({
-  id: z.string(),
-  stepId: z.string(),
-  kind: z.string(),
-  filePath: z.string(),
-  preview: z.string().nullable(),
-  createdAt: z.string(),
-});
-
-/**
- * Compact summary of the latest non-terminal session for a task.
- * Surfaced on `Task` list rows so the UI can render an inline "live"
- * pill without N+1 fetches against `/api/sessions`.
- */
-export const liveSessionSummarySchema = z.object({
-  sessionId: z.string(),
-  status: z.enum(sessionStatusValues),
-  currentStepRole: z.enum(roleValues).nullable(),
-  currentStepOrd: z.number().int().nullable(),
-  totalSteps: z.number().int().nullable(),
-});
-
-export type LiveSessionSummary = z.infer<typeof liveSessionSummarySchema>;
 
 export type Project = z.infer<typeof projectSchema>;
-export type Task = z.infer<typeof taskSchema>;
-export type TaskJiraLink = z.infer<typeof taskJiraLinkSchema>;
-export type TaskConfluenceLink = z.infer<typeof taskConfluenceLinkSchema>;
 export type JiraIssue = z.infer<typeof jiraIssueSchema>;
 export type JiraIssueContext = z.infer<typeof jiraIssueContextSchema>;
 export type ConfluencePage = z.infer<typeof confluencePageSchema>;
 export type ConfluencePageContext = z.infer<typeof confluencePageContextSchema>;
-export type MetaContext = z.infer<typeof metaContextSchema>;
-export type Session = z.infer<typeof sessionSchema>;
-export type WorkflowRun = z.infer<typeof workflowRunSchema>;
-export type PipelineStep = z.infer<typeof pipelineStepSchema>;
-export type StepEvent = z.infer<typeof stepEventSchema>;
-export type StepArtifact = z.infer<typeof stepArtifactSchema>;
+export type ContextEntry = z.infer<typeof contextEntrySchema>;
 
-// ---------- Input schemas (for routes/services) ----------
+// ---------- Core workstation inputs ----------
 
 export const createProjectInputSchema = z.object({
   rootPath: z.string().min(1),
@@ -213,43 +96,150 @@ export const updateProjectInputSchema = z.object({
   archived: z.boolean().optional(),
 });
 
-export const createTaskInputSchema = z.object({
-  projectId: z.string().min(1),
-  title: z.string().min(1),
-  descriptionMd: z.string().default(""),
-  baseRefOverride: z.string().nullable().default(null),
-});
-
-export const updateTaskInputSchema = z.object({
-  title: z.string().min(1).optional(),
-  descriptionMd: z.string().optional(),
-  baseRefOverride: z.string().nullable().optional(),
-  status: z.enum(taskStatusValues).optional(),
-});
-
-export const createMetaContextInputSchema = z.object({
-  scopeType: z.enum(metaContextScopeValues),
+export const createContextEntryInputSchema = z.object({
+  scopeType: z.enum(contextEntryScopeValues),
   scopeId: z.string().min(1),
-  kind: z.enum(metaContextKindValues).default("manual"),
+  author: z.enum(contextEntryAuthorValues).default("user"),
+  kind: z.enum(contextEntryKindValues).default("note"),
+  title: z.string().trim().min(1).max(200).nullable().optional(),
   bodyMd: z.string().default(""),
+  metadataJson: z.string().default("{}"),
 });
 
-export const updateMetaContextInputSchema = z.object({
-  bodyMd: z.string(),
+export const updateContextEntryInputSchema = z.object({
+  author: z.enum(contextEntryAuthorValues).optional(),
+  kind: z.enum(contextEntryKindValues).optional(),
+  title: z.string().trim().min(1).max(200).nullable().optional(),
+  bodyMd: z.string().optional(),
+  metadataJson: z.string().optional(),
 });
 
-export type CreateProjectInput = z.infer<typeof createProjectInputSchema>;
+export type CreateProjectInput = z.input<typeof createProjectInputSchema>;
 export type UpdateProjectInput = z.infer<typeof updateProjectInputSchema>;
-export type CreateTaskInput = z.infer<typeof createTaskInputSchema>;
-export type UpdateTaskInput = z.infer<typeof updateTaskInputSchema>;
-export type CreateMetaContextInput = z.infer<typeof createMetaContextInputSchema>;
-export type UpdateMetaContextInput = z.infer<typeof updateMetaContextInputSchema>;
+export type CreateContextEntryInput = z.input<typeof createContextEntryInputSchema>;
+export type UpdateContextEntryInput = z.infer<typeof updateContextEntryInputSchema>;
 
-// (Workspace settings live on runtimeSettingsSchema in ./index.ts:
-// `workspaceDir` and `maxConcurrentSessions` keep all settings in one shape.)
+// ---------- Work tasks ----------
+
+export const workTaskStatusValues = ["open", "in_progress", "blocked", "done", "archived"] as const;
+export const workSessionStatusValues = ["active", "completed", "interrupted", "abandoned"] as const;
+export const workTaskFileAuthorValues = ["user", "claude"] as const;
+
+export type WorkTaskStatus = (typeof workTaskStatusValues)[number];
+export type WorkSessionStatus = (typeof workSessionStatusValues)[number];
+export type WorkTaskFileAuthor = (typeof workTaskFileAuthorValues)[number];
+
+export const workTaskSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  descriptionMd: z.string(),
+  status: z.enum(workTaskStatusValues),
+  metadataJson: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const workTaskProjectLinkSchema = z.object({
+  workTaskId: z.string(),
+  projectId: z.string(),
+  isPrimary: z.boolean(),
+  createdAt: z.string(),
+});
+
+export const workTaskJiraLinkSchema = z.object({
+  workTaskId: z.string(),
+  jiraKey: z.string(),
+  createdAt: z.string(),
+});
+
+export const workTaskNoteLinkSchema = z.object({
+  workTaskId: z.string(),
+  noteId: z.string(),
+  createdAt: z.string(),
+});
+
+export const workTaskFileSchema = z.object({
+  id: z.string(),
+  workTaskId: z.string(),
+  projectId: z.string(),
+  relativePath: z.string(),
+  note: z.string(),
+  author: z.enum(workTaskFileAuthorValues),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const workSessionFocusSchema = z.object({
+  primaryProjectId: z.string(),
+  projectIds: z.array(z.string()),
+  jiraKeys: z.array(z.string()),
+  noteIds: z.array(z.string()),
+  files: z.array(
+    z.object({
+      projectId: z.string(),
+      relativePath: z.string(),
+      note: z.string(),
+    }),
+  ),
+});
+
+export const workSessionSchema = z.object({
+  id: z.string(),
+  workTaskId: z.string(),
+  projectId: z.string(),
+  terminalId: z.string().nullable(),
+  status: z.enum(workSessionStatusValues),
+  focusJson: z.string(),
+  handoffMd: z.string(),
+  startedAt: z.string(),
+  endedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type WorkTask = z.infer<typeof workTaskSchema>;
+export type WorkTaskProjectLink = z.infer<typeof workTaskProjectLinkSchema>;
+export type WorkTaskJiraLink = z.infer<typeof workTaskJiraLinkSchema>;
+export type WorkTaskNoteLink = z.infer<typeof workTaskNoteLinkSchema>;
+export type WorkTaskFile = z.infer<typeof workTaskFileSchema>;
+export type WorkSessionFocus = z.infer<typeof workSessionFocusSchema>;
+export type WorkSession = z.infer<typeof workSessionSchema>;
+
+export const createWorkTaskInputSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  descriptionMd: z.string().default(""),
+  primaryProjectId: z.string().min(1),
+  status: z.enum(workTaskStatusValues).default("open"),
+  metadataJson: z.string().default("{}"),
+});
+
+export const updateWorkTaskInputSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  descriptionMd: z.string().optional(),
+  status: z.enum(workTaskStatusValues).optional(),
+  metadataJson: z.string().optional(),
+});
+
+export const createWorkTaskFileInputSchema = z.object({
+  projectId: z.string().min(1),
+  relativePath: z.string().trim().min(1).max(1200),
+  note: z.string().max(1000).default(""),
+  author: z.enum(workTaskFileAuthorValues).default("user"),
+});
+
+export const finishWorkSessionInputSchema = z.object({
+  handoffMd: z.string().max(100_000).default(""),
+  status: z.enum(["completed", "abandoned"]).default("completed"),
+});
+
+export type CreateWorkTaskInput = z.input<typeof createWorkTaskInputSchema>;
+export type UpdateWorkTaskInput = z.infer<typeof updateWorkTaskInputSchema>;
+export type CreateWorkTaskFileInput = z.input<typeof createWorkTaskFileInputSchema>;
+export type FinishWorkSessionInput = z.input<typeof finishWorkSessionInputSchema>;
 
 // ---------- Notes ----------
 
+// `chat_response` is retained only so old imported notes can still render.
 export const noteSourceValues = ["manual", "chat_response"] as const;
 export type NoteSource = (typeof noteSourceValues)[number];
 
@@ -293,38 +283,44 @@ export const todoItemSchema = z.object({
   updatedAt: z.string(),
 });
 
+export const todoJiraLinkSchema = z.object({
+  todoItemId: z.string(),
+  jiraKey: z.string(),
+  createdAt: z.string(),
+});
+
+export const todoNoteLinkSchema = z.object({
+  todoItemId: z.string(),
+  noteId: z.string(),
+  createdAt: z.string(),
+});
+
+export const todoProjectLinkSchema = z.object({
+  todoItemId: z.string(),
+  projectId: z.string(),
+  createdAt: z.string(),
+});
+
 export type Note = z.infer<typeof noteSchema>;
 export type StickyNote = z.infer<typeof stickyNoteSchema>;
 export type TodoList = z.infer<typeof todoListSchema>;
 export type TodoItem = z.infer<typeof todoItemSchema>;
+export type TodoJiraLink = z.infer<typeof todoJiraLinkSchema>;
+export type TodoNoteLink = z.infer<typeof todoNoteLinkSchema>;
+export type TodoProjectLink = z.infer<typeof todoProjectLinkSchema>;
 
 export const createNoteInputSchema = z.object({
-  source: z.enum(noteSourceValues).default("manual"),
   title: z.string().min(1).max(200),
   body: z.string().default(""),
-  chatMessageId: z.string().nullable().optional(),
   projectId: z.string().nullable().optional(),
   tags: z.array(z.string().min(1)).optional(),
-  taskIds: z.array(z.string()).optional(),
   jiraKeys: z.array(z.string()).optional(),
-  pageIds: z.array(z.string()).optional(),
 });
 
 export const updateNoteInputSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   body: z.string().optional(),
   projectId: z.string().nullable().optional(),
-});
-
-export const createNoteFromChatMessageInputSchema = z.object({
-  chatMessageId: z.string().min(1),
-  title: z.string().min(1).max(200),
-  body: z.string().min(1),
-  projectId: z.string().nullable().optional(),
-  tags: z.array(z.string().min(1)).optional(),
-  taskIds: z.array(z.string()).optional(),
-  jiraKeys: z.array(z.string()).optional(),
-  pageIds: z.array(z.string()).optional(),
 });
 
 export const createStickyNoteInputSchema = z.object({
@@ -358,90 +354,11 @@ export const updateTodoItemInputSchema = z.object({
   ord: z.number().int().optional(),
 });
 
-export type CreateNoteInput = z.infer<typeof createNoteInputSchema>;
+export type CreateNoteInput = z.input<typeof createNoteInputSchema>;
 export type UpdateNoteInput = z.infer<typeof updateNoteInputSchema>;
-export type CreateNoteFromChatMessageInput = z.infer<typeof createNoteFromChatMessageInputSchema>;
-export type CreateStickyNoteInput = z.infer<typeof createStickyNoteInputSchema>;
+export type CreateStickyNoteInput = z.input<typeof createStickyNoteInputSchema>;
 export type UpdateStickyNoteInput = z.infer<typeof updateStickyNoteInputSchema>;
-export type CreateTodoListInput = z.infer<typeof createTodoListInputSchema>;
+export type CreateTodoListInput = z.input<typeof createTodoListInputSchema>;
 export type UpdateTodoListInput = z.infer<typeof updateTodoListInputSchema>;
-export type CreateTodoItemInput = z.infer<typeof createTodoItemInputSchema>;
+export type CreateTodoItemInput = z.input<typeof createTodoItemInputSchema>;
 export type UpdateTodoItemInput = z.infer<typeof updateTodoItemInputSchema>;
-
-// ---------- Chat ----------
-
-export const chatModelValues = [
-  "claude-sonnet-4-6",
-  "claude-opus-4-7",
-  "claude-haiku-4-5-20251001",
-] as const;
-export const chatScopeValues = ["general", "workspace", "project"] as const;
-export const reasoningEffortValues = ["low", "medium", "high"] as const;
-export const chatRoleValues = ["user", "assistant", "system"] as const;
-
-export type ChatModel = (typeof chatModelValues)[number];
-export type ChatScope = (typeof chatScopeValues)[number];
-export type ReasoningEffort = (typeof reasoningEffortValues)[number];
-export type ChatRole = (typeof chatRoleValues)[number];
-
-export const chatThreadSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  model: z.enum(chatModelValues),
-  reasoningEffort: z.enum(reasoningEffortValues).nullable(),
-  scope: z.enum(chatScopeValues),
-  scopeProjectId: z.string().nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-
-export const chatMessageSchema = z.object({
-  id: z.string(),
-  threadId: z.string(),
-  ord: z.number().int(),
-  role: z.enum(chatRoleValues),
-  content: z.string(),
-  toolUses: z.string().nullable(),
-  model: z.string().nullable(),
-  createdAt: z.string(),
-});
-
-export type ChatThread = z.infer<typeof chatThreadSchema>;
-export type ChatMessage = z.infer<typeof chatMessageSchema>;
-
-export const createChatThreadInputSchema = z
-  .object({
-    title: z.string().min(1).max(200).default("New chat"),
-    model: z.enum(chatModelValues).default("claude-sonnet-4-6"),
-    reasoningEffort: z.enum(reasoningEffortValues).nullable().optional(),
-    scope: z.enum(chatScopeValues).default("general"),
-    scopeProjectId: z.string().nullable().optional(),
-  })
-  .refine((v) => v.scope !== "project" || !!v.scopeProjectId, {
-    message: "scopeProjectId is required when scope='project'",
-    path: ["scopeProjectId"],
-  });
-
-export const updateChatThreadInputSchema = z
-  .object({
-    title: z.string().min(1).max(200).optional(),
-    model: z.enum(chatModelValues).optional(),
-    reasoningEffort: z.enum(reasoningEffortValues).nullable().optional(),
-    scope: z.enum(chatScopeValues).optional(),
-    scopeProjectId: z.string().nullable().optional(),
-  })
-  .refine(
-    (v) =>
-      v.scope === undefined ||
-      v.scope !== "project" ||
-      v.scopeProjectId !== null,
-    { message: "scopeProjectId required when scope='project'", path: ["scopeProjectId"] },
-  );
-
-export const appendChatMessageInputSchema = z.object({
-  content: z.string().min(1),
-});
-
-export type CreateChatThreadInput = z.infer<typeof createChatThreadInputSchema>;
-export type UpdateChatThreadInput = z.infer<typeof updateChatThreadInputSchema>;
-export type AppendChatMessageInput = z.infer<typeof appendChatMessageInputSchema>;

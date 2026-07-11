@@ -9,7 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-export type NoteSourceFilter = "all" | "manual" | "chat_response";
+export type NoteSourceFilter = "all" | "manual";
 export type NoteSortOrder = "updated" | "created";
 
 interface NoteFiltersProps {
@@ -53,7 +53,6 @@ export function NoteFilters({
         <SelectContent>
           <SelectItem value="all">All sources</SelectItem>
           <SelectItem value="manual">Manual</SelectItem>
-          <SelectItem value="chat_response">From chat</SelectItem>
         </SelectContent>
       </Select>
       <Select value={projectId} onValueChange={(v) => onProjectChange(v)}>

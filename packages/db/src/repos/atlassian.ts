@@ -44,6 +44,7 @@ export class AtlassianCacheRepo {
          VALUES (?, ?)
          ON CONFLICT(issue_key) DO UPDATE SET
            payload_json = excluded.payload_json,
+           fetched_at = CURRENT_TIMESTAMP,
            updated_at = CURRENT_TIMESTAMP`,
       )
       .run(issueKey, JSON.stringify(payload));
@@ -71,6 +72,20 @@ export class AtlassianCacheRepo {
           updatedAt: row.updated_at,
         }
       : null;
+  }
+
+  getJiraIssues(issueKeys: string[]): JiraIssue[] {
+    const keys = [...new Set(issueKeys.map((key) => key.toUpperCase()))].slice(0, 500);
+    if (keys.length === 0) return [];
+    const placeholders = keys.map(() => "?").join(", ");
+    return (
+      this.db.prepare(`SELECT * FROM jira_issues WHERE issue_key IN (${placeholders})`).all(...keys) as JiraIssueRow[]
+    ).map((row) => ({
+      issueKey: row.issue_key,
+      payloadJson: row.payload_json,
+      fetchedAt: row.fetched_at,
+      updatedAt: row.updated_at,
+    }));
   }
 
   listJiraIssues(): JiraIssue[] {

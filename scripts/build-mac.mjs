@@ -253,6 +253,17 @@ const child = spawn(process.execPath, [path.join(here, "api", "dist", "index.js"
     NODE_PATH: path.join(here, "node_modules"),
   },
 });
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  child.kill(signal);
+  const force = setTimeout(() => child.kill("SIGKILL"), 2500);
+  force.unref();
+}
+process.once("SIGINT", () => shutdown("SIGINT"));
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGHUP", () => shutdown("SIGHUP"));
 child.on("exit", (code) => process.exit(code ?? 0));
 `,
   { mode: 0o755 },

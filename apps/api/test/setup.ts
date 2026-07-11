@@ -1,2 +1,1 @@
-process.env.GIT_CONFIG_GLOBAL = "/dev/null";
-process.env.GIT_CONFIG_NOSYSTEM = "1";
+process.env.AGENT_DOCK_API_PORT ??= "8792";

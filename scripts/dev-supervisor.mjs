@@ -14,6 +14,7 @@ const commands = [
 await assertPortsFree([
   ["Agent*Dock API", 8792],
   ["Vite web", 5173],
+  ["Neutralino desktop", 5174],
 ]);
 
 const build = spawnSync("npm", ["run", "build:packages"], {

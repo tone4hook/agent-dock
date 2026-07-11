@@ -51,6 +51,15 @@ export class ProjectsRepo {
     return row ? mapProject(row) : null;
   }
 
+  getMany(ids: string[]): Project[] {
+    const uniqueIds = [...new Set(ids)].slice(0, 500);
+    if (uniqueIds.length === 0) return [];
+    const placeholders = uniqueIds.map(() => "?").join(", ");
+    return (
+      this.db.prepare(`SELECT * FROM projects WHERE id IN (${placeholders})`).all(...uniqueIds) as ProjectRow[]
+    ).map(mapProject);
+  }
+
   findByRootPath(rootPath: string): Project | null {
     const row = this.db
       .prepare("SELECT * FROM projects WHERE root_path = ?")

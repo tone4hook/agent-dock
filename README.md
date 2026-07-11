@@ -1,115 +1,89 @@
 # Agent*Dock
 
-A macOS desktop app that drives Claude Code (and other coding-agent CLIs) for Atlassian-grounded engineering work. Pick a workspace, link a Jira issue or Confluence page to a task, and a session runs an `investigate → plan → human-approval → implement → code-review` pipeline against a fresh git worktree.
+A macOS desktop workstation for interactive Claude Code. Agent*Dock gives you a real embedded terminal plus durable work tasks, locally saved Jira source snapshots, notes, todos, relevant files, findings, handoffs, and project-local artifacts exposed through MCP.
 
-Built on React + shadcn/ui, an Express + SQLite API, and a Neutralino window. Single-user, local-first — no shared backend, no SaaS dependency for state.
+The app is local-first: React + shadcn/ui, an Express + SQLite API, a Neutralino window, `node-pty` for terminal sessions, and xterm.js in the browser.
 
-## Quick start (development)
+## Quick Start
 
-Requires **macOS 11+**, **Node 24+**, and a Claude Code (or Gemini / Codex) CLI on your PATH. The Node 24 floor is driven by `better-sqlite3`'s native bindings — older Node majors hit an ABI mismatch at first DB open.
+Requires **macOS 11+**, **Node 24+**, Git, and the `claude` CLI on your PATH.
 
 ```bash
-# clone, then:
-export NODE_AUTH_TOKEN=ghp_…              # see "GitHub Packages auth" below
 npm install
 npm run db:migrate
 npm run dev
 ```
 
-`npm run dev` starts the API, the Vite web app, and a Neutralino window together. The first launch opens an onboarding flow:
+`npm run dev` starts the API, Vite web app, and Neutralino window. First launch asks for:
 
-1. **Workspace** — pick a parent directory containing your cloned repos. Agent*Dock auto-discovers first-level git repos. Worktrees go under `<workspace>/worktrees/`.
-2. **Atlassian credentials** *(optional)* — Jira site URL, email, API token. Skip this and you can add it later in Settings; tasks will still run, just without Atlassian context.
+1. **Workspace** - a parent directory containing your git repos. Agent*Dock discovers first-level repos as Projects.
+2. **Atlassian credentials** - optional Jira site URL, email, API token, and board id.
 
-## Install (end users)
+## Product Shape
 
-If someone has shipped you a `dist/agent-dock.dmg` from a release build:
+- **Claude Code** - project terminal tabs with xterm.js. Start Claude requires a work task, prepares task/session context, configures AgentDock MCP, and writes a visible interactive command into the PTY.
+- **Jira** - search, save, and inspect Jira. Saved description/comments refresh from Atlassian; findings and relationships remain local-only.
+- **Work** - operational tasks with linked projects, Jira, notes, relevant paths, findings, sessions, and handoffs, plus local notes and todos.
+- **Settings** - workspace, Atlassian credentials, terminal preferences, Claude command, context artifact behavior, and MCP token.
 
-1. Double-click the DMG, drag `agent-dock` to Applications.
-2. Launch from Launchpad. The first-run dialog says *"agent-dock is an app downloaded from the Internet…"* — click **Open**.
-3. Complete the onboarding flow (workspace + optional Atlassian creds).
+## Claude Code Context
 
-The app is signed with a Developer ID Application certificate and notarized by Apple, so Gatekeeper doesn't block it. No `xattr` workaround needed.
+Agent*Dock writes task/session context into every project linked to the active task:
 
-**On the receiving Mac you'll also need:**
+```text
+.agent-dock/context/current.md
+.agent-dock/context/current.json
+.agent-dock/context/work-tasks/<task-id>.md
+.agent-dock/context/work-tasks/<task-id>.json
+.agent-dock/context/sessions/<session-id>.md
+.agent-dock/context/sessions/<session-id>.json
+```
 
-- **Node 24+** on PATH. The launcher auto-discovers Homebrew, nvm, volta, fnm, and asdf installs; missing Node shows a critical alert with the install URL. Node 24 is a hard requirement: `better-sqlite3` (the API's SQLite driver) ships native bindings that fail to load on older Node majors, so the app will refuse to open its database on Node 20 / 22.
-- Whichever coding-agent CLIs the workflow invokes (`claude`, `gemini`, `codex`) plus `gh` and `git`, on PATH from a directory the launcher already prepends: the Node bin dir, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.volta/bin`, `~/.local/bin`, or `~/.cargo/bin`.
+The directory is added to `.git/info/exclude`, not `.gitignore`, so context stays local to your checkout.
 
-## GitHub Packages auth (developers only)
+The API also exposes a local bearer-token-protected MCP endpoint at:
 
-Agent*Dock depends on `@tone4hook/headless-coding-agent-sdk`, hosted on GitHub Packages. **End users installing the DMG do not need this** — the package is bundled into the `.app`.
+```text
+http://127.0.0.1:8792/mcp
+```
 
-To install from source you need a **GitHub classic Personal Access Token** (not a fine-grained token — fine-grained tokens cannot read GitHub Packages npm registries on user-owned packages):
+Claude Code is configured per project with:
 
-1. https://github.com/settings/tokens/new → check **`read:packages`** only.
-2. Export the token (add to `~/.zshrc` to persist):
+```bash
+claude mcp add-json agent-dock '{"type":"http","url":"http://127.0.0.1:8792/mcp","headers":{"Authorization":"Bearer <token>"}}' --scope local
+```
 
-   ```bash
-   export NODE_AUTH_TOKEN=ghp_your_token_here
-   ```
+Agent*Dock installs a personal Claude skill at:
 
-3. Run `npm install`. The committed `.npmrc` handles the rest.
+```text
+~/.claude/skills/agent-dock-workstation/SKILL.md
+```
 
-If you see `401 Unauthorized` from `npm.pkg.github.com`, your token is fine-grained — regenerate as a classic token.
+The skill teaches Claude Code to load the explicit task/session IDs, persist findings and relevant paths, use saved Jira as a read-only source snapshot, and finish with a durable handoff. See `docs/mcp-tools.md` and `docs/claude-code-plugin.md`.
 
 ## Scripts
 
 | Script | Purpose |
 |---|---|
-| `npm run dev` | API + web + Neutralino, hot-reload. |
-| `npm run build` | Compile workspaces, web bundle, Neutralino resources. |
-| `npm run typecheck` | TypeScript verification across all packages. |
-| `npm run db:migrate` | Apply migrations to `~/.agent-dock/agent-dock.sqlite` (or `$AGENT_DOCK_DATA_DIR`). |
-| `npm run package:mac` | Build an ad-hoc-signed `dist/agent-dock.app` for local smoke. |
-| `npm run package:dmg` | Wrap the `.app` into `dist/agent-dock.dmg`. |
-| `npm run package:mac:signed` | Same as `package:mac` but Developer ID-signed with hardened runtime (requires `APPLE_DEVELOPER_ID`). |
-| `npm run package:dmg:signed` | Same as `package:dmg` but Developer ID-signed. |
-| `npm run notarize` | Submit `dist/agent-dock.app` to Apple's notary service, staple the ticket, then rebuild the DMG with the stapled `.app` and notarize+staple the DMG too. |
-| `npm run release:mac` | Full pipeline: `package:mac:signed` then `notarize`. |
+| `npm run dev` | API + web + Neutralino, hot reload. |
+| `npm run build` | Compile packages, API, web bundle, and Neutralino resources. |
+| `npm run typecheck` | TypeScript verification across packages and apps. |
+| `npm run db:migrate` | Apply migrations to `~/.agent-dock/agent-dock.sqlite` or `$AGENT_DOCK_DATA_DIR`. |
+| `npm run package:mac` | Build an ad-hoc-signed `dist/agent-dock.app` for local smoke testing. |
+| `npm run package:dmg` | Wrap the app into `dist/agent-dock.dmg`. |
+| `npm run release:mac` | Signed macOS release pipeline. |
 
-## Build a release DMG
+## Architecture
 
-### One-time setup
+- `apps/api` - Express API, terminal manager, MCP endpoint, context artifact service, SQLite composition root.
+- `apps/web` - React UI with Claude Code, Jira, Notes / Todos, and Settings views.
+- `packages/shared` - Zod schemas and shared workstation types.
+- `packages/db` - better-sqlite3 migrations and repositories.
+- `packages/atlassian` - Jira and legacy Confluence clients/cache support.
+- `scripts/launcher.swift` - packaged app launcher that finds Node and starts the local API.
 
-1. **Apple Developer Program** membership ($99/yr).
-2. **Developer ID Application certificate** in your login keychain — Keychain Access → Certificate Assistant → Request a Certificate; upload the CSR at developer.apple.com → Certificates → Software → **Developer ID Application**; install the resulting `.cer` plus Apple's [Developer ID G2 intermediate](https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer). Confirm with `security find-identity -v -p codesigning`.
-3. **App-specific password** at [appleid.apple.com](https://appleid.apple.com/account/manage) → Sign-In and Security → App-Specific Passwords (label it `agent-dock-notarize`).
-4. **Store notarytool credentials** once:
-
-   ```bash
-   xcrun notarytool store-credentials agent-dock \
-     --apple-id <your-apple-id-email> \
-     --team-id  <YOUR-TEAM-ID> \
-     --password <app-specific-password>
-   ```
-
-### Every release
-
-```bash
-export APPLE_DEVELOPER_ID="Developer ID Application: Your Name (TEAMID12)"
-npm run release:mac
-```
-
-Apple's notary verdict typically lands in 1–5 minutes. The result is `dist/agent-dock.dmg` ready to drag-install on any Mac with no Gatekeeper friction.
-
-## Architecture overview
-
-- `apps/api` — Express server, SSE event bus, SQLite repos. Composition root at `apps/api/src/buildContainer.ts`.
-- `apps/web` — React + shadcn/ui frontend. Boots from `apps/web/src/main.tsx`.
-- `packages/shared` — Zod schemas + types shared across API and web.
-- `packages/db` — better-sqlite3 wrappers + migrations.
-- `packages/agents` — `ProviderAdapter` per CLI (`claude`, `gemini`, `codex`).
-- `packages/orchestrator` — `RunCoordinator` (single-run lifecycle, no HTTP).
-- `packages/workflows` — feature-flow pipeline definition.
-- `packages/worktrees` — git worktree lifecycle per Session.
-- `packages/atlassian` — Jira + Confluence clients, ADF parsing, Keychain-backed creds.
-- `packages/artifacts` — on-disk artifact store mirroring the `artifacts` table.
-- `scripts/build-mac.mjs`, `scripts/make-dmg.mjs`, `scripts/sign-mac.mjs`, `scripts/notarize-mac.mjs` — packaging.
-- `scripts/launcher.swift` — Mach-O `CFBundleExecutable` (compiled at package time; locates Node, spawns the API, then exec's Neutralino).
-
-See `CONTEXT.md` for the domain vocabulary used across the codebase.
+See `CONTEXT.md` for the current domain glossary and `AGENTS.md` for coding-agent implementation notes.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT - see [LICENSE](LICENSE).

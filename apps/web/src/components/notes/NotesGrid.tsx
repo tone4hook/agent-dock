@@ -11,7 +11,7 @@ export function NotesGrid({ notes, navigate }: NotesGridProps) {
   if (notes.length === 0) {
     return (
       <div className="rounded-md border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground">
-        No notes yet. Create one with "+ New note" or save a chat response from the Chat page.
+        No notes yet. Create one with "+ New note" or ask Claude Code to save durable context.
       </div>
     );
   }

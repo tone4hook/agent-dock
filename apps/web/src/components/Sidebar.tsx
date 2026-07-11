@@ -2,7 +2,7 @@ import * as React from "react";
 import { Settings as SettingsIcon } from "lucide-react";
 import { BrandIcon } from "@/components/BrandIcon";
 import { cn } from "@/lib/utils";
-import { NAV_ITEMS, navKeyForRoute, type NavBadges, type NavKey } from "@/lib/routes";
+import { NAV_ITEMS, navKeyForRoute } from "@/lib/routes";
 import type { Navigate, Route } from "@/lib/router";
 
 interface SidebarProps {
@@ -10,13 +10,11 @@ interface SidebarProps {
   navigate: Navigate;
   collapsed: boolean;
   switcherSlot?: React.ReactNode;
-  badges?: NavBadges;
 }
 
-export function Sidebar({ route, navigate, collapsed, switcherSlot, badges }: SidebarProps) {
+export function Sidebar({ route, navigate, collapsed, switcherSlot }: SidebarProps) {
   const activeKey = navKeyForRoute(route.view);
   const onSettings = route.view === "settings";
-  const hasDot = (key: NavKey) => key === "sessions" && !!badges?.sessionsReviewFailed;
 
   return (
     <aside
@@ -42,8 +40,6 @@ export function Sidebar({ route, navigate, collapsed, switcherSlot, badges }: Si
             active={item.key === activeKey}
             collapsed={collapsed}
             onClick={() => navigate(item.to)}
-            badge={item.comingPhase ? `P${item.comingPhase}` : null}
-            dot={hasDot(item.key)}
           />
         ))}
       </nav>
@@ -69,22 +65,18 @@ function NavButton({
   active,
   collapsed,
   onClick,
-  badge,
-  dot,
 }: {
   label: string;
   icon: React.ReactNode;
   active: boolean;
   collapsed: boolean;
   onClick: () => void;
-  badge?: string | null;
-  dot?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      title={collapsed ? (dot ? `${label} — review failed` : label) : undefined}
+      title={collapsed ? label : undefined}
       className={cn(
         "relative flex h-8 items-center gap-2 rounded-md px-2 text-sm transition-colors",
         active
@@ -93,30 +85,9 @@ function NavButton({
         collapsed && "justify-center px-0",
       )}
     >
-      <span className="relative text-current">
-        {icon}
-        {dot && collapsed && (
-          <span
-            aria-hidden
-            className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive ring-1 ring-sidebar"
-          />
-        )}
-      </span>
+      <span className="relative text-current">{icon}</span>
       {!collapsed && (
-        <>
-          <span className="flex-1 truncate text-left">{label}</span>
-          {dot && (
-            <span
-              aria-label="review failed"
-              className="h-1.5 w-1.5 shrink-0 rounded-full bg-destructive"
-            />
-          )}
-          {badge && (
-            <span className="rounded-sm bg-muted px-1 text-[10px] font-medium text-muted-foreground">
-              {badge}
-            </span>
-          )}
-        </>
+        <span className="flex-1 truncate text-left">{label}</span>
       )}
     </button>
   );

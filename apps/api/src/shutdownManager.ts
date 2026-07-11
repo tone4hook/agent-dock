@@ -1,40 +1,47 @@
 import type { Server } from "node:http";
-import { shutdownSpawnedClis } from "@agent-dock/agents";
-import type { RunCoordinator } from "./runCoordinator.js";
+import type { TerminalManager } from "./terminalManager.js";
 
 interface RegisterShutdownArgs {
   server: Server;
-  runCoordinator: RunCoordinator;
+  terminals: TerminalManager;
+  close(): void;
 }
 
-export function registerShutdown({ server, runCoordinator }: RegisterShutdownArgs): void {
+export function registerShutdown({ server, terminals, close }: RegisterShutdownArgs): void {
   let shuttingDown = false;
 
-  const shutdown = async (reason: string, exitCode: number) => {
+  const shutdown = (reason: string, exitCode: number) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(`Agent*Dock API shutting down: ${reason}`);
-    server.close();
-    await Promise.race([
-      Promise.allSettled([
-        runCoordinator.shutdown(reason),
-        shutdownSpawnedClis(reason),
-      ]),
-      new Promise((resolve) => setTimeout(resolve, 8000)),
-    ]);
-    process.exitCode = exitCode;
-    process.exit();
+    console.log(`AgentDock API shutting down: ${reason}`);
+    terminals.shutdown();
+    let databaseClosed = false;
+    const closeDatabase = () => {
+      if (databaseClosed) return;
+      databaseClosed = true;
+      close();
+    };
+    server.close(() => {
+      closeDatabase();
+      process.exit(exitCode);
+    });
+    const force = setTimeout(() => {
+      server.closeAllConnections();
+      closeDatabase();
+      process.exit(exitCode);
+    }, 2000);
+    force.unref();
   };
 
-  process.once("SIGINT", () => void shutdown("SIGINT", 0));
-  process.once("SIGTERM", () => void shutdown("SIGTERM", 0));
-  process.once("SIGHUP", () => void shutdown("SIGHUP", 0));
+  process.once("SIGINT", () => shutdown("SIGINT", 0));
+  process.once("SIGTERM", () => shutdown("SIGTERM", 0));
+  process.once("SIGHUP", () => shutdown("SIGHUP", 0));
   process.once("uncaughtException", (err) => {
     console.error(err);
-    void shutdown("uncaughtException", 1);
+    shutdown("uncaughtException", 1);
   });
   process.once("unhandledRejection", (err) => {
     console.error(err);
-    void shutdown("unhandledRejection", 1);
+    shutdown("unhandledRejection", 1);
   });
 }

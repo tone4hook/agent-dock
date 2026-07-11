@@ -13,8 +13,8 @@ interface MarkdownProps {
  * Tailwind `prose` classes come from `@tailwindcss/typography`,
  * already registered in `app.css` via `@plugin`.
  *
- * Used by JiraDetail and ConfluenceDetail to render `descriptionMd` /
- * `bodyMd` / comment bodies — replaces the plain `<pre>` blocks that
+ * Used by Jira detail and context panels to render `descriptionMd` /
+ * `bodyMd` / comment bodies. Replaces the plain `<pre>` blocks that
  * showed `#` and `*` characters literally.
  */
 export function Markdown({ content, className }: MarkdownProps) {
