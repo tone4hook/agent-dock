@@ -10,6 +10,7 @@ Requires **macOS 11+**, **Node 24+**, Git, and the `claude` CLI on your PATH.
 
 ```bash
 npm install
+npm run build:packages
 npm run db:migrate
 npm run dev
 ```
@@ -67,6 +68,7 @@ The skill teaches Claude Code to load the explicit task/session IDs, persist fin
 |---|---|
 | `npm run dev` | API + web + Neutralino, hot reload. |
 | `npm run build` | Compile packages, API, web bundle, and Neutralino resources. |
+| `npm run build:packages` | Compile `@agent-dock/shared`, `@agent-dock/atlassian`, and `@agent-dock/db` only. Required before `db:migrate` on a fresh clone. |
 | `npm run typecheck` | TypeScript verification across packages and apps. |
 | `npm run db:migrate` | Apply migrations to `~/.agent-dock/agent-dock.sqlite` or `$AGENT_DOCK_DATA_DIR`. |
 | `npm run package:mac` | Build an ad-hoc-signed `dist/agent-dock.app` for local smoke testing. |
