@@ -19,10 +19,8 @@ import {
 import type { RuntimeSettingsRecord } from "@agent-dock/shared";
 import { ContextArtifactService } from "../src/services/contextArtifacts.js";
 import { TerminalManager, type PtyAdapter, type PtyProcess } from "../src/terminalManager.js";
-import {
-  buildInteractiveClaudeCommand,
-  type WorkstationService,
-} from "../src/services/workstation.js";
+import { buildInteractiveClaudeCommand, WorkstationService } from "../src/services/workstation.js";
+import type { WorkTasksService } from "../src/services/workTasks.js";
 
 let db: Database.Database | null = null;
 let tempDirs: string[] = [];
@@ -96,6 +94,27 @@ describe("ContextArtifactService", () => {
     expect(readFileSync(result.markdownPath, "utf8")).toContain("Claude runs in PTY");
     expect(readFileSync(result.jsonPath, "utf8")).toContain('"key": "PROJ-1"');
     expect(readFileSync(join(rootPath, ".git", "info", "exclude"), "utf8")).toContain(".agent-dock/");
+  });
+});
+
+describe("WorkstationService.installSkill", () => {
+  it("writes the skill file into the project directory and excludes it from git", () => {
+    const rootPath = tempProjectDir();
+    const service = new WorkstationService({
+      settings: {} as unknown as SettingsRepo,
+      projects: {} as unknown as ProjectsRepo,
+      contextArtifacts: {} as unknown as ContextArtifactService,
+      workTasks: {} as unknown as WorkTasksService,
+      apiBaseUrl: "http://127.0.0.1:8792",
+    });
+
+    const skillPath = service.installSkill(rootPath, runtimeSettings());
+
+    expect(skillPath).toBe(join(rootPath, ".claude", "skills", "agent-dock-workstation", "SKILL.md"));
+    expect(readFileSync(skillPath, "utf8")).toContain("mcp__agent-dock__create_work_task");
+    expect(readFileSync(join(rootPath, ".git", "info", "exclude"), "utf8")).toContain(
+      ".claude/skills/agent-dock-workstation/",
+    );
   });
 });
 

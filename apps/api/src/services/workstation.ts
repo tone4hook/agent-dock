@@ -1,13 +1,13 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { ProjectsRepo, SettingsRepo } from "@agent-dock/db";
 import type { RuntimeSettingsRecord } from "@agent-dock/shared";
 import type { ContextArtifactInput, ContextArtifactResult, ContextArtifactService } from "./contextArtifacts.js";
 import type { WorkTaskArtifactResult } from "./contextArtifacts.js";
+import { ensureGitInfoExclude } from "./gitExclude.js";
 import type { WorkTasksService } from "./workTasks.js";
 
 const execFileAsync = promisify(execFile);
@@ -46,7 +46,7 @@ export class WorkstationService {
     const project = this.deps.projects.get(input.projectId);
     if (!project) throw new Error("Project not found");
     const settings = this.ensureMcpToken();
-    const skillPath = this.installSkill(settings);
+    const skillPath = this.installSkill(project.rootPath, settings);
     const artifact = settings.contextArtifactsEnabled
       ? this.deps.contextArtifacts.writeCurrent(input)
       : null;
@@ -69,7 +69,7 @@ export class WorkstationService {
     if (!primary) throw new Error("Work task has no primary project");
     const settings = this.ensureMcpToken();
     assertInteractiveClaudeSettings(settings);
-    const skillPath = this.installSkill(settings);
+    const skillPath = this.installSkill(primary.project.rootPath, settings);
     const artifact = settings.contextArtifactsEnabled
       ? this.deps.contextArtifacts.writeWorkTask({
           workTaskId: task.id,
@@ -103,10 +103,11 @@ export class WorkstationService {
     });
   }
 
-  installSkill(settings = this.ensureMcpToken()): string {
-    const skillPath = join(homedir(), ".claude", "skills", "agent-dock-workstation", "SKILL.md");
+  installSkill(rootPath: string, settings = this.ensureMcpToken()): string {
+    const skillPath = join(rootPath, ".claude", "skills", "agent-dock-workstation", "SKILL.md");
     mkdirSync(dirname(skillPath), { recursive: true });
     writeFileSync(skillPath, skillMarkdown(settings), "utf8");
+    ensureGitInfoExclude(rootPath, ".claude/skills/agent-dock-workstation/");
     return skillPath;
   }
 

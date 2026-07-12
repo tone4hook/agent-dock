@@ -1,5 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type {
   AtlassianCacheRepo,
   ContextEntriesRepo,
@@ -10,6 +10,7 @@ import type {
   WorkTasksRepo,
 } from "@agent-dock/db";
 import type { ContextEntry, Project, TodoItem, WorkSession, WorkTask, WorkTaskFile } from "@agent-dock/shared";
+import { ensureGitInfoExclude } from "./gitExclude.js";
 
 export interface ContextArtifactInput {
   projectId: string;
@@ -117,7 +118,7 @@ export class ContextArtifactService {
     mkdirSync(dirname(markdownPath), { recursive: true });
     writeFileSync(markdownPath, markdown, "utf8");
     writeFileSync(jsonPath, `${JSON.stringify(json, null, 2)}\n`, "utf8");
-    ensureGitInfoExclude(project.rootPath);
+    ensureGitInfoExclude(project.rootPath, ".agent-dock/");
     return { project, jiraKey, markdownPath, jsonPath, markdown, json };
   }
 
@@ -199,7 +200,7 @@ export class ContextArtifactService {
           json,
         );
       }
-      ensureGitInfoExclude(project.rootPath);
+      ensureGitInfoExclude(project.rootPath, ".agent-dock/");
       return {
         projectId: project.id,
         markdownPath: taskMarkdownPath,
@@ -385,33 +386,6 @@ function renderEntries(lines: string[], title: string, entries: ContextEntry[]):
     lines.push(`- Kind: ${entry.kind}`, "");
     lines.push(truncate(entry.bodyMd, 2400), "");
   }
-}
-
-function ensureGitInfoExclude(projectRoot: string): void {
-  const excludePath = resolveGitExclude(projectRoot);
-  if (!excludePath) return;
-  mkdirSync(dirname(excludePath), { recursive: true });
-  const current = existsSync(excludePath) ? readFileSync(excludePath, "utf8") : "";
-  if (current.split(/\r?\n/).some((line) => line.trim() === ".agent-dock/")) return;
-  appendFileSync(excludePath, `${current.endsWith("\n") || current.length === 0 ? "" : "\n"}.agent-dock/\n`, "utf8");
-}
-
-function resolveGitExclude(projectRoot: string): string | null {
-  const dotGit = join(projectRoot, ".git");
-  if (!existsSync(dotGit)) return null;
-  let gitDir = dotGit;
-  if (!statSync(dotGit).isDirectory()) {
-    const marker = readFileSync(dotGit, "utf8").trim();
-    if (!marker.startsWith("gitdir:")) return null;
-    const value = marker.slice("gitdir:".length).trim();
-    gitDir = isAbsolute(value) ? value : resolve(projectRoot, value);
-  }
-  const commonDirMarker = join(gitDir, "commondir");
-  if (existsSync(commonDirMarker)) {
-    const value = readFileSync(commonDirMarker, "utf8").trim();
-    gitDir = isAbsolute(value) ? value : resolve(gitDir, value);
-  }
-  return join(gitDir, "info", "exclude");
 }
 
 function writeArtifactPair(markdownPath: string, jsonPath: string, markdown: string, json: unknown): void {
