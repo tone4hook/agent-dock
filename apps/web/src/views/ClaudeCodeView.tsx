@@ -1,5 +1,5 @@
 import * as React from "react";
-import { CheckCircle2, Play, RefreshCcw, RotateCcw, TerminalSquare, Trash2 } from "lucide-react";
+import { CheckCircle2, Play, RefreshCcw, RotateCcw, TerminalSquare, Trash2, X } from "lucide-react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -105,10 +105,13 @@ export function ClaudeCodeView({
 
   const selectedWorkTask = workTasks.find((task) => task.id === workTaskId) ?? null;
 
+  const lastSyncedTaskRef = React.useRef<string | null>(null);
   React.useEffect(() => {
+    if (workTaskId === lastSyncedTaskRef.current) return;
+    lastSyncedTaskRef.current = workTaskId;
     const primaryId = selectedWorkTask?.primaryProject?.id;
     if (primaryId && primaryId !== activeProjectId) onSelectProject(primaryId);
-  }, [activeProjectId, onSelectProject, selectedWorkTask]);
+  }, [workTaskId, selectedWorkTask, activeProjectId, onSelectProject]);
 
   async function ensureTerminal(projectId: string | null, forceNew = false) {
     if (!forceNew && activeTerminal && activeTerminal.status === "running" && activeTerminal.projectId === projectId) {
@@ -247,11 +250,20 @@ export function ClaudeCodeView({
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2">
           <Select value={workTaskId} onValueChange={setWorkTaskId}>
-            <SelectTrigger className="h-8 w-72 text-xs"><SelectValue placeholder="Select tracked work task" /></SelectTrigger>
+            <SelectTrigger className="h-8 w-72 text-xs [&>span]:min-w-0 [&>span]:truncate"><SelectValue placeholder="Select tracked work task" /></SelectTrigger>
             <SelectContent>
-              {workTasks.map((task) => <SelectItem key={task.id} value={task.id}>{task.title}</SelectItem>)}
+              {workTasks.map((task) => <SelectItem key={task.id} value={task.id}><span className="block max-w-[18rem] truncate">{task.title}</span></SelectItem>)}
             </SelectContent>
           </Select>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy || !selectedWorkTask}
+            onClick={() => setWorkTaskId("")}
+            aria-label="Clear selected task"
+          >
+            <X className="h-4 w-4" />
+          </Button>
           <Button size="sm" variant="outline" disabled={busy || !selectedWorkTask} onClick={() => void handleWriteContext()}>
             <RotateCcw className="h-4 w-4" />
             Refresh context
@@ -368,6 +380,28 @@ function XtermPane({
 
     const socket = new WebSocket(terminalSocketUrl(terminalId));
     socketRef.current = socket;
+
+    terminal.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown") return true;
+      const mod = e.metaKey || (e.ctrlKey && e.shiftKey); // Cmd on mac, Ctrl+Shift elsewhere
+      if (mod && (e.key === "c" || e.key === "C")) {
+        const sel = terminal.getSelection();
+        if (sel) {
+          void navigator.clipboard.writeText(sel);
+          return false;
+        }
+        return true; // nothing selected → let Ctrl+C fall through as SIGINT
+      }
+      if (mod && (e.key === "v" || e.key === "V")) {
+        void navigator.clipboard.readText().then((text) => {
+          if (text && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "input", data: text }));
+          }
+        });
+        return false;
+      }
+      return true;
+    });
 
     let disposed = false;
     let resizeFrame: number | null = null;
