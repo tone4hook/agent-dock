@@ -1,4 +1,4 @@
-# Agent*Dock
+# Demo: feature title
 
 A macOS desktop workstation for interactive Claude Code. Agent*Dock gives you a real embedded terminal plus durable work tasks, locally saved Jira source snapshots, notes, todos, relevant files, findings, handoffs, and project-local artifacts exposed through MCP.
 
