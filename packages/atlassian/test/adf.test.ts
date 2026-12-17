@@ -59,7 +59,7 @@ describe("adfToMarkdown", () => {
         content: [p(t("careful"))],
       }),
     );
-    expect(out).toBe("> [WARNING]\n> careful\n");
+    expect(out).toBe("> [!WARNING]\n> careful\n");
   });
 
   it("renders mention, emoji, and inlineCard inline nodes", () => {
