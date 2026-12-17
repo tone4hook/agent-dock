@@ -89,3 +89,5 @@ See `CONTEXT.md` for the current domain glossary and `AGENTS.md` for coding-agen
 ## License
 
 MIT - see [LICENSE](LICENSE).
+
+A line added by the benchmark demo.
