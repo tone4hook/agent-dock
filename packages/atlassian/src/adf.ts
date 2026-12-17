@@ -32,6 +32,8 @@ function renderBlock(node: AdfNode): string {
       return renderList(node.content ?? [], "- ") + "\n";
     case "orderedList":
       return renderOrderedList(node.content ?? []) + "\n";
+    case "taskList":
+      return renderTaskList(node.content ?? []) + "\n";
     case "panel":
       return renderPanel(node) + "\n";
     case "blockquote":
@@ -72,6 +74,15 @@ function renderOrderedList(items: AdfNode[]): string {
       return lines
         .map((ln, j) => (j === 0 ? prefix + ln : "   " + ln))
         .join("\n");
+    })
+    .join("\n");
+}
+
+function renderTaskList(items: AdfNode[]): string {
+  return items
+    .map((item) => {
+      const box = item.attrs?.state === "DONE" ? "[x]" : "[ ]";
+      return `- ${box} ${renderInline(item.content ?? [])}`;
     })
     .join("\n");
 }
