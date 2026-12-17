@@ -119,6 +119,10 @@ function renderInlineNode(node: AdfNode): string {
       const text = typeof node.attrs?.text === "string" ? node.attrs.text : "";
       return text || shortName || "";
     }
+    case "status": {
+      const text = typeof node.attrs?.text === "string" ? node.attrs.text : "";
+      return text ? `[${text.toLowerCase()}]` : "";
+    }
     case "inlineCard": {
       const url = typeof node.attrs?.url === "string" ? node.attrs.url : "";
       return url ? `[${url}](${url})` : "";
