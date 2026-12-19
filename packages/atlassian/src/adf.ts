@@ -8,6 +8,8 @@ import type { AdfNode } from "./types.js";
 export interface RenderOptions {
   /** "alert" (default) renders panels as GitHub alerts; "plain" keeps the bracketed type. */
   panelStyle?: "alert" | "plain";
+  /** Show a panel's title next to its type. Default true. */
+  panelTitles?: boolean;
 }
 
 export function adfToMarkdown(input: unknown, options: RenderOptions = {}): string {
@@ -93,9 +95,19 @@ function renderPanel(node: AdfNode, options: RenderOptions): string {
   const kind =
     typeof node.attrs?.panelType === "string" ? String(node.attrs.panelType) : "info";
   const inner = renderBlocks(node.content ?? [], options).trimEnd();
-  const marker =
-    options.panelStyle === "plain" ? `[${kind.toUpperCase()}]` : `[!${ALERTS[kind] ?? "NOTE"}]`;
-  return prefixLines(`${marker}\n${inner}`, "> ");
+  const title = typeof node.attrs?.panelTitle === "string" ? node.attrs.panelTitle : "";
+  const showTitle = title !== "" && options.panelTitles !== false;
+  const label = kind.toUpperCase();
+  let head: string;
+  let rest = inner;
+  if (options.panelStyle === "plain") {
+    head = showTitle ? `[${label}] **${title}**` : `[${label}]`;
+  } else {
+    // GitHub only recognises the marker when it is alone on its line.
+    head = `[!${ALERTS[kind] ?? "NOTE"}]`;
+    if (showTitle) rest = `**${title}**\n${inner}`;
+  }
+  return prefixLines(`${head}\n${rest}`, "> ");
 }
 
 function renderTable(node: AdfNode): string {
