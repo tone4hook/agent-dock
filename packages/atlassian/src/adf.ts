@@ -16,6 +16,7 @@ function renderBlocks(nodes: AdfNode[]): string {
 }
 
 function renderBlock(node: AdfNode): string {
+  console.log("adf debug", node.type);
   switch (node.type) {
     case "paragraph":
       return renderInline(node.content ?? []) + "\n";
@@ -144,6 +145,9 @@ function applyMarks(text: string, marks: NonNullable<AdfNode["marks"]>): string 
         break;
       case "strike":
         out = `~~${out}~~`;
+        break;
+      case "underline":
+        out = `<u>${out}</u>`;
         break;
       case "link": {
         const href = typeof mark.attrs?.href === "string" ? mark.attrs.href : "";
