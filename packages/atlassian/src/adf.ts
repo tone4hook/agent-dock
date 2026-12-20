@@ -32,6 +32,8 @@ function renderBlock(node: AdfNode): string {
       return renderList(node.content ?? [], "- ") + "\n";
     case "orderedList":
       return renderOrderedList(node.content ?? []) + "\n";
+    case "expand":
+      return renderExpand(node) + "\n";
     case "taskList":
       return renderTaskList(node.content ?? []) + "\n";
     case "panel":
@@ -92,6 +94,11 @@ function renderPanel(node: AdfNode): string {
     typeof node.attrs?.panelType === "string" ? String(node.attrs.panelType) : "info";
   const inner = renderBlocks(node.content ?? []).trimEnd();
   return prefixLines(`[${kind.toUpperCase()}]\n${inner}`, "> ");
+}
+
+function renderExpand(node: AdfNode): string {
+  const title = typeof node.attrs?.title === "string" ? node.attrs.title : "Details";
+  return `**${title}**\n\n${renderBlocks(node.content ?? []).trimEnd()}`;
 }
 
 function renderTable(node: AdfNode): string {
