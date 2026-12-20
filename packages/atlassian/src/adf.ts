@@ -8,6 +8,7 @@ import type { AdfNode } from "./types.js";
 export interface RenderOptions {
   /** "alert" (default) renders panels as GitHub alerts; "plain" keeps the bracketed type. */
   panelStyle?: "alert" | "plain";
+  panelTitles?: boolean;
 }
 
 export function adfToMarkdown(input: unknown, options: RenderOptions = {}): string {
@@ -95,7 +96,11 @@ function renderPanel(node: AdfNode, options: RenderOptions): string {
   const inner = renderBlocks(node.content ?? [], options).trimEnd();
   const marker =
     options.panelStyle === "plain" ? `[${kind.toUpperCase()}]` : `[!${ALERTS[kind] ?? "NOTE"}]`;
-  return prefixLines(`${marker}\n${inner}`, "> ");
+  const name = node.attrs?.panelTitle;
+  const title = typeof name === "string" && options.panelTitles !== false ? name : "";
+  const gap = options.panelStyle === "plain" ? " " : "\n";
+  const heading = title ? `${marker}${gap}**${title}**` : marker;
+  return prefixLines(`${heading}\n${inner}`, "> ");
 }
 
 function renderTable(node: AdfNode): string {
