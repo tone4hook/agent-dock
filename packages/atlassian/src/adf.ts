@@ -145,6 +145,9 @@ function applyMarks(text: string, marks: NonNullable<AdfNode["marks"]>): string 
       case "strike":
         out = `~~${out}~~`;
         break;
+      case "underline":
+        out = `<u>${out}</u>`;
+        break;
       case "link": {
         const href = typeof mark.attrs?.href === "string" ? mark.attrs.href : "";
         out = href ? `[${out}](${href})` : out;
