@@ -5,17 +5,22 @@ import type { AdfNode } from "./types.js";
 // mention, emoji, table, inlineCard. Plus text + hardBreak + rule + blockquote
 // for sane fallback.
 
-export function adfToMarkdown(input: unknown): string {
+export interface RenderOptions {
+  /** Show a panel's title next to its type. Default true. */
+  panelTitles?: boolean;
+}
+
+export function adfToMarkdown(input: unknown, options: RenderOptions = {}): string {
   if (!input || typeof input !== "object") return "";
   const node = input as AdfNode;
-  return renderBlocks(node.content ?? []).trimEnd() + "\n";
+  return renderBlocks(node.content ?? [], options).trimEnd() + "\n";
 }
 
-function renderBlocks(nodes: AdfNode[]): string {
-  return nodes.map(renderBlock).join("\n");
+function renderBlocks(nodes: AdfNode[], options: RenderOptions = {}): string {
+  return nodes.map((node) => renderBlock(node, options)).join("\n");
 }
 
-function renderBlock(node: AdfNode): string {
+function renderBlock(node: AdfNode, options: RenderOptions): string {
   switch (node.type) {
     case "paragraph":
       return renderInline(node.content ?? []) + "\n";
@@ -33,7 +38,7 @@ function renderBlock(node: AdfNode): string {
     case "orderedList":
       return renderOrderedList(node.content ?? []) + "\n";
     case "panel":
-      return renderPanel(node) + "\n";
+      return renderPanel(node, options) + "\n";
     case "blockquote":
       return prefixLines(renderBlocks(node.content ?? []).trimEnd(), "> ") + "\n";
     case "rule":
@@ -76,11 +81,14 @@ function renderOrderedList(items: AdfNode[]): string {
     .join("\n");
 }
 
-function renderPanel(node: AdfNode): string {
+function renderPanel(node: AdfNode, options: RenderOptions): string {
   const kind =
     typeof node.attrs?.panelType === "string" ? String(node.attrs.panelType) : "info";
-  const inner = renderBlocks(node.content ?? []).trimEnd();
-  return prefixLines(`[${kind.toUpperCase()}]\n${inner}`, "> ");
+  const inner = renderBlocks(node.content ?? [], options).trimEnd();
+  const title = typeof node.attrs?.panelTitle === "string" ? node.attrs.panelTitle : "";
+  const showTitle = title !== "" && options.panelTitles !== false;
+  const heading = showTitle ? `[${kind.toUpperCase()}] **${title}**` : `[${kind.toUpperCase()}]`;
+  return prefixLines(`${heading}\n${inner}`, "> ");
 }
 
 function renderTable(node: AdfNode): string {
